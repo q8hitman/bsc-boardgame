@@ -38,7 +38,7 @@ async function main() {
         want = Date.now() - stoppedAt < 1200;
       }
       if (rl.light === "green") stoppedAt = 0;
-      p.s.emit("fb:input", { x: 0, y: 0, a: want, b: false });
+      p.s.emit("fb:input", { x: 0, y: want ? 1 : 0, a: false, b: false });
     }, 100);
   }
   setTimeout(() => process.exit(0), 90000);

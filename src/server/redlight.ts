@@ -2,9 +2,10 @@ import { CLUB, isClubChar } from "../shared/football/club";
 import type { FbInput } from "../shared/football/types";
 import type { PoolShot } from "../shared/pool/types";
 import {
-  RL_ACCEL, RL_FIELD, RL_GRACE_MS, RL_HALF_W, RL_LEN, RL_LIGHT_CODE, RL_MEMES, RL_MOVING, RL_POT_EACH, RL_SECONDS, RL_SPEED,
-  RL_TURN_MS, type RlFrame, type RlLight, type RlRunner, type RlState,
+  RL_FIELD, RL_GRACE_MS, RL_HALF_W, RL_LEN, RL_LIGHT_CODE, RL_MEMES, RL_MOVING, RL_POT_EACH, RL_SECONDS, RL_TURN_MS,
+  type RlFrame, type RlLight, type RlRunner, type RlState,
 } from "../shared/redlight";
+import { type Body, type BodyEvent, flagsOf, motionOf, newBody, NO_INPUT, type ShowInput, stepBodies } from "../shared/show/bodies";
 import type { Anim } from "../shared/types";
 import type { GameRunner, RunnerHost } from "./runner";
 
@@ -14,33 +15,34 @@ export const RL_TEST = { speed: 1 };
 const TICK_MS = 1000 / 30;
 const INTRO_MS = 5200;
 const FINAL_MS = 5200;
-/** a phone resends "holding" every 200 ms: older than this = let go */
+/** a phone resends its controls every 200 ms while something is held: older than this = let go */
 const STALE_INPUT_MS = 600;
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
-const round2 = (v: number) => Math.round(v * 100) / 100;
+const r2 = (v: number) => Math.round(v * 100) / 100;
 
-/** the moving part of a contestant (only on the server; the views get frames) */
-interface Body {
-  r: RlRunner;
-  x: number;
-  y: number;
-  v: number;
-  held: boolean;
-  /** the computer plays this one: room bots, the extra contestants, and a person whose phone dropped */
-  cpu: boolean;
-  /** computer: how late it lets go when the doll turns (ms after the song ends), and its own little rhythm */
+/** the computer behind a duck: where it heads, how late it notices the doll turning, and whether it's a troll
+ *  (pushes and grabs ducks near it just before the song ends) */
+interface Brain {
+  laneX: number;
   react: number;
+  troll: boolean;
   restUntil: number;
+  nextMove: number;
+  stop: boolean;
 }
 
-/** «وقف يا بط!»: see src/shared/redlight.ts. Flow: intro (the rules banner) -> play (green / turning / red until
- *  everyone is out or across, or the clock runs out) -> final (who survived) -> end. GameState.sport is filled too
- *  (total = metres reached, survivors on top) for the pad, the end screen and the win record. */
+/** «وقف يا بط!»: see src/shared/redlight.ts. Every duck moves freely (stick, push, grab, jump:
+ *  src/shared/show/bodies.ts). Flow: intro -> play (green / turning / red, until everyone is out or across, or the
+ *  clock runs out) -> final -> end. Moving while the doll watches puts you out, even if someone pushed or dragged you.
+ *  GameState.sport.total = metres reached, survivors on top. */
 export class RedlightGame implements GameRunner {
   private loop: ReturnType<typeof setInterval> | null = null;
   private timers: ReturnType<typeof setTimeout>[] = [];
   private bodies: Body[] = [];
-  private lastInput = new Map<string, number>();
+  private runners = new Map<string, RlRunner>();
+  private brains = new Map<string, Brain>();
+  private inputs = new Map<string, { inp: ShowInput; at: number }>();
+  private events: BodyEvent[] = [];
   private over = true;
   private last = 0;
   private tickN = 0;
@@ -56,7 +58,6 @@ export class RedlightGame implements GameRunner {
   private get speed() {
     return Math.max(1, RL_TEST.speed);
   }
-  /** game time: server ms, sped up in tests */
   private now() {
     return Date.now();
   }
@@ -71,51 +72,51 @@ export class RedlightGame implements GameRunner {
     this.stop();
     this.over = false;
     const s = this.s;
-    // the field: everybody in the room, then numbered computer contestants up to RL_FIELD
     const usedChars = new Set<string>();
     const usedNums = new Set<number>();
     const num = () => {
       for (;;) {
         const n = 1 + Math.floor(Math.random() * 456);
-        if (!usedNums.has(n)) {
-          usedNums.add(n);
-          return n;
-        }
+        if (!usedNums.has(n)) return usedNums.add(n), n;
       }
     };
     const charFor = (want?: string) => {
-      if (want && isClubChar(want) && !usedChars.has(want)) {
-        usedChars.add(want);
-        return want;
-      }
+      if (want && isClubChar(want) && !usedChars.has(want)) return usedChars.add(want), want;
       const free = CLUB.filter((c) => !usedChars.has(c.id));
-      const c = (free.length ? free : CLUB)[Math.floor(Math.random() * (free.length || CLUB.length))].id;
+      const list = free.length ? free : CLUB;
+      const c = list[Math.floor(Math.random() * list.length)].id;
       usedChars.add(c);
       return c;
     };
-    const runners: RlRunner[] = s.players.map((p) => ({ id: p.id, pid: p.id, name: p.name, char: charFor(p.char), num: num(), y: 0 }));
-    // people first so they keep their own duck; then the extras
+    const nameOf = (char: string) => CLUB.find((c) => c.id === char)?.name ?? "بطة";
+    // people first (they keep their own duck), then numbered computer contestants up to RL_FIELD
+    const runners: RlRunner[] = s.players.map((p) => {
+      const char = charFor(p.char);
+      // in game the duck goes by its character's name
+      return { id: p.id, pid: p.id, name: nameOf(char), char, num: num(), x: 0, z: 0 };
+    });
     while (runners.length < RL_FIELD) {
       const n = num();
-      runners.push({ id: `npc-${n}`, name: `متسابق ${String(n).padStart(3, "0").replace(/\d/g, (d) => "٠١٢٣٤٥٦٧٨٩"[+d])}`, char: charFor(), num: n, y: 0 });
+      const char = charFor();
+      runners.push({ id: `npc-${n}`, name: nameOf(char), char, num: n, x: 0, z: 0 });
     }
-    // lanes: spread evenly across the field, shuffled
-    const lanes = runners.map((_, i) => -RL_HALF_W + 1.4 + (i * (RL_HALF_W * 2 - 2.8)) / Math.max(1, runners.length - 1));
-    for (let i = lanes.length - 1; i > 0; i--) {
+    // a loose crowd behind the start line, shuffled
+    const spots = runners.map((_, i) => ({ x: -RL_HALF_W + 2 + ((i % 10) + (Math.floor(i / 10) % 2) * 0.5) * ((RL_HALF_W * 2 - 4) / 10), z: -1.2 - Math.floor(i / 10) * 1.6 }));
+    for (let i = spots.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
-      [lanes[i], lanes[j]] = [lanes[j], lanes[i]];
+      [spots[i], spots[j]] = [spots[j], spots[i]];
     }
-    runners.forEach((r, i) => (r.y = round2(lanes[i])));
-    this.bodies = runners.map((r) => {
-      const p = r.pid ? s.players.find((x) => x.id === r.pid) : undefined;
-      return {
-        r, x: 0, y: r.y, v: 0, held: false, cpu: !p || p.isBot || !p.connected,
-        // most computer ducks stop in time; a few are slow (they get caught now and then)
-        react: Math.random() < 0.22 ? rand(650, 1150) : rand(180, 560),
-        restUntil: 0,
-      };
+    runners.forEach((r, i) => {
+      r.x = r2(spots[i].x + rand(-0.2, 0.2));
+      r.z = r2(spots[i].z);
     });
-    this.lastInput.clear();
+    this.runners = new Map(runners.map((r) => [r.id, r]));
+    this.bodies = runners.map((r) => newBody(r.id, r.x, r.z, 0));
+    this.brains = new Map(
+      runners.map((r) => [r.id, { laneX: r.x, react: this.reaction(), troll: Math.random() < 0.3, restUntil: 0, nextMove: 0, stop: false }]),
+    );
+    this.inputs.clear();
+    this.events = [];
     const now = this.now();
     s.redlight = {
       stage: "intro", light: "green", lightAt: now, lightUntil: now + INTRO_MS, startAt: now + INTRO_MS,
@@ -127,8 +128,16 @@ export class RedlightGame implements GameRunner {
     s.football = undefined;
     this.updateTotals();
     this.h.setPhase("intro");
-    this.emit({ kind: "banner", title: "وقف يا بط!", text: "اركض لما البطة الكبيرة تغني. لما تلف وتطالعكم وقّف! اللي يتحرك يطلع" });
+    this.emit({ kind: "banner", title: "وقف يا بط!", text: "اركض لما البطة الكبيرة تغني. لما تلف وتطالعكم وقّف! اللي يتحرك يطلع… حتى لو أحد دزّه" });
+    // the loop runs through the intro too: people can walk about and shove each other behind the line
+    this.last = now;
+    this.loop = setInterval(() => this.tick(), TICK_MS);
     this.later(INTRO_MS, () => this.play());
+  }
+
+  /** most computer ducks stop in time; a few are slow (they get caught now and then) */
+  private reaction() {
+    return Math.random() < 0.28 ? rand(750, 1300) : rand(150, 520);
   }
 
   stop() {
@@ -148,16 +157,13 @@ export class RedlightGame implements GameRunner {
     rl.endsAt = now + (RL_SECONDS * 1000) / this.speed;
     this.h.setPhase("sport", (RL_SECONDS * 1000) / this.speed);
     this.green();
-    this.last = now;
-    this.loop = setInterval(() => this.tick(), TICK_MS);
   }
 
   /** the doll sings with its back turned; the song gets shorter as the clock runs down */
   private green() {
     if (this.over) return;
-    const rl = this.rl;
-    const left = Math.max(0, rl.endsAt - this.now()) / (RL_SECONDS * 1000 / this.speed);
-    const ms = rand(1700, 2600) + left * rand(800, 2600);
+    const left = Math.max(0, this.rl.endsAt - this.now()) / ((RL_SECONDS * 1000) / this.speed);
+    const ms = rand(1800, 2600) + left * rand(700, 2600);
     this.setLight("green", ms);
     this.later(ms, () => this.turning());
   }
@@ -168,7 +174,7 @@ export class RedlightGame implements GameRunner {
   }
   private red() {
     if (this.over) return;
-    const ms = rand(1700, 3200);
+    const ms = rand(1700, 3100);
     this.setLight("red", ms);
     this.later(ms, () => this.green());
   }
@@ -178,6 +184,8 @@ export class RedlightGame implements GameRunner {
     rl.light = light;
     rl.lightAt = now;
     rl.lightUntil = now + ms / this.speed;
+    // a new song: the computer ducks run again (they only stop once per turn of the head)
+    if (light === "green") for (const b of this.brains.values()) b.stop = false;
     this.updateTotals();
     this.emit();
     this.sendFrame();
@@ -189,32 +197,34 @@ export class RedlightGame implements GameRunner {
     const dt = Math.min(0.1, ((now - this.last) / 1000) * this.speed);
     this.last = now;
     const rl = this.rl;
-    // people whose phone dropped are played by the computer (and get their duck back when they return)
-    for (const b of this.bodies) {
-      if (!b.r.pid) continue;
-      const p = this.s.players.find((x) => x.id === b.r.pid);
-      b.cpu = !p || p.isBot || !p.connected;
-      if (!b.cpu && b.held && now - (this.lastInput.get(b.r.pid) ?? 0) > STALE_INPUT_MS) b.held = false;
-    }
-    const sinceTurn = ((now - rl.lightAt) * this.speed);
-    const watching = rl.light === "red" && sinceTurn > RL_GRACE_MS;
+    const playing = rl.stage === "play";
+    const sinceTurn = (now - rl.lightAt) * this.speed;
+    // who the computer plays: the extras, lobby bots, and anyone whose phone dropped
+    const cpu = (id: string) => {
+      const r = this.runners.get(id);
+      if (!r?.pid) return true;
+      const p = this.s.players.find((x) => x.id === r.pid);
+      return !p || p.isBot || !p.connected;
+    };
+    const input = (id: string): ShowInput => {
+      if (rl.out[id]) return NO_INPUT;
+      if (cpu(id)) return this.think(id, sinceTurn, now);
+      const got = this.inputs.get(id);
+      if (!got || now - got.at > STALE_INPUT_MS) return NO_INPUT;
+      return got.inp;
+    };
+    stepBodies(this.bodies, input, dt, (b) => this.boundsFor(b), (e) => this.events.push(e));
     let changed = false;
+    const watching = playing && rl.light === "red" && sinceTurn > RL_GRACE_MS;
     for (const b of this.bodies) {
-      const id = b.r.id;
-      if (rl.out[id] || rl.done[id]) continue;
-      if (b.cpu) this.think(b, sinceTurn);
-      const want = b.held ? RL_SPEED : 0;
-      b.v += (want - b.v) * Math.min(1, dt * RL_ACCEL);
-      if (b.v < 0.02) b.v = 0;
-      b.x += b.v * dt;
-      if (b.x >= RL_LEN) {
-        b.x = RL_LEN;
+      if (b.frozen) continue;
+      const id = b.id;
+      // across the line: safe (and can't wander back onto the field)
+      if (playing && !rl.done[id] && b.z >= RL_LEN) {
         rl.done[id] = now;
-        b.held = false;
         changed = true;
-        continue;
       }
-      if (watching && b.v > RL_MOVING) {
+      if (watching && !rl.done[id] && motionOf(b) > RL_MOVING) {
         this.knockOut(b, "moved");
         changed = true;
       }
@@ -224,10 +234,10 @@ export class RedlightGame implements GameRunner {
       this.updateTotals();
       this.emit();
     }
-    const left = this.bodies.filter((b) => !rl.out[b.r.id] && !rl.done[b.r.id]);
+    if (!playing) return;
+    const left = this.bodies.filter((b) => !rl.out[b.id] && !rl.done[b.id]);
     if (!left.length) return this.finish();
     if (now >= rl.endsAt) {
-      // the clock ran out: everybody still on the field is out
       for (const b of left) this.knockOut(b, "time");
       this.updateTotals();
       this.emit({ kind: "banner", title: "خلص الوقت!", text: "اللي ما وصل خط النهاية طلع" });
@@ -235,39 +245,92 @@ export class RedlightGame implements GameRunner {
     }
   }
 
-  /** a computer duck: runs while the doll sings (with little pauses), lets go when it turns, a bit late sometimes */
-  private think(b: Body, sinceTurn: number) {
+  /** where a duck may be: behind the line during the intro, the field while playing, the safe zone once across */
+  private boundsFor(b: Body) {
     const rl = this.rl;
-    const now = this.now();
+    if (rl.done[b.id]) return { minX: -RL_HALF_W, maxX: RL_HALF_W, minZ: RL_LEN, maxZ: RL_LEN + 7 };
+    if (rl.stage === "intro") return { minX: -RL_HALF_W, maxX: RL_HALF_W, minZ: -6, maxZ: 0 };
+    return { minX: -RL_HALF_W, maxX: RL_HALF_W, minZ: -6, maxZ: RL_LEN + 7 };
+  }
+
+  /** a computer duck: runs while the doll sings (with little pauses), lets go when it turns (a bit late sometimes);
+   *  trolls shove or grab a duck near them just before the song ends */
+  private think(id: string, sinceTurn: number, now: number): ShowInput {
+    const rl = this.rl;
+    const me = this.bodies.find((b) => b.id === id)!;
+    const br = this.brains.get(id)!;
+    if (rl.done[id]) {
+      // across: wander a little out of the way
+      return { x: 0, z: me.z < RL_LEN + 3 ? 0.6 : 0, push: false, grab: false, jump: false };
+    }
+    if (rl.stage !== "play") return NO_INPUT;
+    // drift towards its own lane, straight on to the finish
+    const dir = { x: Math.max(-0.4, Math.min(0.4, (br.laneX - me.x) * 0.15)), z: 1 };
     if (rl.light === "green") {
-      if (now < b.restUntil) return void (b.held = false);
-      b.held = true;
-      // now and then a short hesitation
-      if (Math.random() < 0.004 * this.speed) b.restUntil = now + rand(150, 500) / this.speed;
-      return;
+      if (now < br.restUntil) return NO_INPUT;
+      if (Math.random() < 0.003 * this.speed) br.restUntil = now + rand(150, 450) / this.speed;
+      let push = false;
+      let grab = false;
+      // a troll near the end of the song: shove whoever is right in front, or grab someone next to it
+      const songLeft = (rl.lightUntil - now) * this.speed;
+      if (br.troll && songLeft < 900) {
+        const near = this.bodies.find((o) => o !== me && !o.frozen && !rl.done[o.id] && Math.hypot(o.x - me.x, o.z - me.z) < 1.6);
+        if (near) {
+          dir.x = (near.x - me.x) * 0.8;
+          dir.z = Math.max(0.2, near.z - me.z);
+          if (Math.random() < 0.5) push = true;
+          else grab = true;
+        }
+      }
+      return { x: dir.x, z: dir.z, push, grab, jump: false };
     }
-    // the song stopped: keep running until this duck notices
-    if (b.held && sinceTurn > b.react) {
-      b.held = false;
-      // next time a different reaction (some ducks never learn)
-      b.react = Math.random() < 0.14 ? rand(700, 1200) : rand(160, 560);
+    // the song stopped: keep going until this duck notices (counted from the start of the turn)
+    const sinceStop = rl.light === "turning" ? sinceTurn : sinceTurn + RL_TURN_MS;
+    if (!br.stop && sinceStop < br.react) return { x: dir.x, z: dir.z, push: false, grab: false, jump: false };
+    if (!br.stop) {
+      br.stop = true;
+      br.react = this.reaction();
     }
+    // a troll standing still while the doll watches: shoves the duck right in front of it (that one moves = out)
+    if (br.troll && rl.light === "red" && Math.random() < 0.01 * this.speed) {
+      const fx = Math.sin(me.face);
+      const fz = Math.cos(me.face);
+      const victim = this.bodies.find((o) => {
+        if (o === me || o.frozen || rl.done[o.id]) return false;
+        const dx = o.x - me.x;
+        const dz = o.z - me.z;
+        const d = Math.hypot(dx, dz);
+        return d < 1.6 && d > 0.01 && (dx * fx + dz * fz) / d > 0.6;
+      });
+      if (victim) return { x: 0, z: 0, push: true, grab: false, jump: false };
+    }
+    return NO_INPUT;
   }
 
   private knockOut(b: Body, why: "moved" | "time") {
     const rl = this.rl;
-    rl.out[b.r.id] = { at: this.now(), x: round2(b.x), meme: Math.floor(Math.random() * RL_MEMES.length), why };
+    rl.out[b.id] = { at: this.now(), x: r2(b.x), meme: Math.floor(Math.random() * RL_MEMES.length), why };
     rl.pot += RL_POT_EACH;
-    b.held = false;
-    b.v = 0;
+    // whoever held it lets go; it leaves the field
+    for (const o of this.bodies) {
+      if (o.grabbing === b.id) o.grabbing = undefined;
+      if (o.grabbedBy === b.id) o.grabbedBy = undefined;
+    }
+    b.grabbing = b.grabbedBy = undefined;
+    b.frozen = true;
   }
 
   private sendFrame() {
     const rl = this.s.redlight;
     if (!rl) return;
     const r: RlFrame["r"] = {};
-    for (const b of this.bodies) r[b.r.id] = [round2(b.x), round2(b.y), b.v > 0.3 ? 1 : 0];
-    this.h.frame({ sv: 1, t: this.now(), L: RL_LIGHT_CODE[rl.light], r });
+    for (const b of this.bodies) r[b.id] = [r2(b.x), r2(b.z), r2(b.y), r2(b.face), flagsOf(b)];
+    const f: RlFrame = { sv: 1, t: this.now(), L: RL_LIGHT_CODE[rl.light], r };
+    if (this.events.length) {
+      f.e = this.events.slice(-30);
+      this.events = [];
+    }
+    this.h.frame(f);
   }
 
   /** metres reached for each room player (the field is RL_LEN metres; the line counts as all of it) */
@@ -275,7 +338,10 @@ export class RedlightGame implements GameRunner {
     const sp = this.s.sport;
     const rl = this.s.redlight;
     if (!sp || !rl) return;
-    for (const b of this.bodies) if (b.r.pid) sp.total[b.r.pid] = Math.round(rl.done[b.r.id] ? RL_LEN : b.x);
+    for (const b of this.bodies) {
+      const r = this.runners.get(b.id);
+      if (r?.pid) sp.total[r.pid] = Math.max(0, Math.round(rl.done[b.id] ? RL_LEN : Math.min(RL_LEN, b.z)));
+    }
   }
 
   private finish() {
@@ -316,12 +382,10 @@ export class RedlightGame implements GameRunner {
   /** a phone dropped: the computer plays its duck until it comes back (checked every tick) */
   playFor(_pid: string) {}
   shoot(_pid: string, _shot: PoolShot) {}
+  /** the phone's stick (world direction x, z in fb x / y) and buttons: a = push, b = grab, k = jump */
   input(pid: string, input: FbInput) {
     if (this.over || !this.s.redlight) return;
-    const b = this.bodies.find((x) => x.r.pid === pid);
-    if (!b) return;
-    this.lastInput.set(pid, this.now());
-    // running only counts once the game is on (holding through the intro does nothing)
-    b.held = !!input.a && this.rl.stage === "play";
+    if (!this.runners.get(pid)) return;
+    this.inputs.set(pid, { inp: { x: input.x, z: input.y, push: !!input.a, grab: !!input.b, jump: !!input.k }, at: this.now() });
   }
 }

@@ -1,98 +1,146 @@
+import * as THREE from "three";
 import type { FbFrame, FbInput } from "../../shared/football/types";
-import { RL_HALF_W, RL_LEN, RL_MEMES, RL_SONG, RL_TURN_MS, type RlFrame, type RlRunner, type RlState } from "../../shared/redlight";
+import { RL_LEN, RL_MEMES, RL_SONG, RL_TURN_MS, type RlFrame, type RlState } from "../../shared/redlight";
 import type { GameState } from "../../shared/types";
+import { buildArena } from "./redlight/arena3d";
 import { RedlightAudio } from "./redlight/audio";
-import { drawDoll, drawPalm, drawWall } from "./redlight/art";
+import { ShowControls } from "./redlight/controls";
+import { makeDoll } from "./redlight/doll3d";
+import { type Duck3D, makeDuck } from "./redlight/duck3d";
 import "./redlight/redlight.css";
 import type { SportView, SportViewOpts } from "./view";
 
-/** «وقف يا بط!»: a 2D field (canvas) with every contestant, the giant duck doll at the far end, the HUD and the run
- *  button.
- *  - "screen": the projector / big screen. The whole field.
- *  - "personal": a phone. The camera follows your duck; the run button when you play.
- *  - controllerOnly: a phone next to a big screen. No field: the run button, the light, your status. */
+/** «وقف يا بط!» in 3D: the arena, every contestant, the giant duck doll, the HUD and the controls.
+ *  - "screen": the projector / big screen. A broadcast camera over the field that follows the pack.
+ *  - "personal": a phone. A chase camera behind your duck; the stick and buttons when you play.
+ *  - controllerOnly: a phone next to a big screen. No 3D: the stick, the buttons, the light and your status. */
 
 const ar = (n: number) => String(n).replace(/\d/g, (d) => "٠١٢٣٤٥٦٧٨٩"[+d]);
-/** vertical squash of the field (a flat top-down field reads as seen from a bit above). The big screen shows the
- *  whole field at once, so it uses more of its height (less squash) and draws the ducks bigger */
-let TILT = 0.62;
-/** how tall a duck stands (world units) */
-let DUCK_H = 3.4;
-/** the doll stands here (world units) and is this tall */
-const DOLL_X = RL_LEN + 10;
-let DOLL_H = 15;
-/** the world shown on the big screen: x range and y range (screen units above / below the field centre) */
-const VIEW_X0 = -7;
-const VIEW_X1 = RL_LEN + 19;
-let VIEW_TOP = 0;
-let VIEW_BOTTOM = 0;
-function setLook(screen: boolean) {
-  TILT = screen ? 0.95 : 0.62;
-  DUCK_H = screen ? 5.4 : 3.4;
-  DOLL_H = screen ? 19 : 15;
-  VIEW_TOP = -(RL_HALF_W + 2) * TILT - (screen ? 8 : 10);
-  VIEW_BOTTOM = (RL_HALF_W + 2) * TILT + 2;
-}
-/** how far behind the server the playback runs (ms): two frames, smooth over a bit of jitter */
+const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+/** playback runs this far behind the server: two frames, smooth over a bit of jitter */
 const DELAY = 130;
+const DOLL_Z = RL_LEN + 10;
 
-interface Pos {
+interface Pose {
   x: number;
+  z: number;
   y: number;
-  run: boolean;
+  face: number;
+  flags: number;
 }
 
 export function createRedlightView(root: HTMLElement, opts: SportViewOpts): SportView {
   const serverNow = opts.serverNow ?? (() => Date.now());
   const pad = !!opts.controllerOnly;
-  setLook(opts.mode === "screen");
+  const screen = opts.mode === "screen";
   const wrap = document.createElement("div");
   wrap.className = `rl-root ${pad ? "pad" : opts.mode}`;
   wrap.innerHTML = `
-    ${pad ? "" : `<canvas class="rl-cv"></canvas>`}
+    ${pad ? "" : `<canvas class="rl-cv"></canvas><div class="rl-vig"></div>`}
     <div class="rl-hud">
       <div class="rl-top"><b class="rl-clock"></b><span class="rl-left"></span><span class="rl-pot"></span></div>
       <div class="rl-light"></div>
       <div class="rl-feed"></div>
-      <div class="rl-me"></div>
+      <div class="rl-me hidden"></div>
       <div class="rl-over hidden"></div>
-    </div>
-    <button type="button" class="rl-run hidden"><span>اركض</span><small>اضغط مطوّل</small></button>`;
+    </div>`;
   root.appendChild(wrap);
-  const cv = wrap.querySelector<HTMLCanvasElement>(".rl-cv");
-  const ctx = cv?.getContext("2d") ?? null;
   const $ = <T extends HTMLElement>(sel: string) => wrap.querySelector<T>(sel)!;
-  const runBtn = $<HTMLButtonElement>(".rl-run");
+  const controls = new ShowControls(wrap, pad);
   const audio = new RedlightAudio(opts.sound && !pad);
 
   let st: RlState | undefined;
   let phase = "";
-  let players: GameState["players"] = [];
-  let dead = false;
   const frames: RlFrame[] = [];
-  const sprites = new Map<string, HTMLImageElement>();
-  const sprite = (char: string) => {
-    let im = sprites.get(char);
-    if (!im) {
-      im = new Image();
-      im.src = `assets/football/${char}-blue.png`;
-      sprites.set(char, im);
-    }
-    return im;
-  };
-  /** effects: feathers flying off a caught duck, the doll's look landing on it */
-  const fx: { kind: "feathers" | "beam"; x: number; y: number; at: number }[] = [];
-  const seenOut = new Set<string>();
-  const seenDone = new Set<string>();
-  let lastLight = "";
-  let shakeUntil = 0;
-
   const me = () => opts.me();
   const myRunner = () => st?.runners.find((r) => r.pid && r.pid === me());
 
+  // ---------------------------------------------------------------- 3D
+  const cv = wrap.querySelector<HTMLCanvasElement>(".rl-cv");
+  let renderer: THREE.WebGLRenderer | null = null;
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(screen ? 46 : 58, 1, 0.1, 400);
+  let arena: ReturnType<typeof buildArena> | null = null;
+  const doll = makeDoll();
+  doll.root.position.set(0, 0, DOLL_Z);
+  doll.root.rotation.y = Math.PI; // its face looks back down the field
+  if (cv) {
+    try {
+      renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true, powerPreference: "high-performance" });
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.05;
+      arena = buildArena(scene);
+      scene.add(doll.root);
+    } catch {
+      renderer = null;
+    }
+  }
+  const ducks = new Map<string, Duck3D>();
+  const labels = new Map<string, THREE.Sprite>();
+  let rosterKey = "";
+  function syncRoster() {
+    if (!st || pad) return;
+    const key = st.runners.map((r) => r.id).join(",");
+    if (key === rosterKey) return;
+    rosterKey = key;
+    for (const d of ducks.values()) {
+      scene.remove(d.root);
+      d.dispose();
+    }
+    ducks.clear();
+    for (const l of labels.values()) scene.remove(l);
+    labels.clear();
+    for (const r of st.runners) {
+      const d = makeDuck(r.num, r.char);
+      d.root.position.set(r.x, 0, r.z);
+      scene.add(d.root);
+      ducks.set(r.id, d);
+      // people get a name tag (the character's name); you get yours in gold
+      if (r.pid) {
+        const mine = r.pid === me();
+        const l = textSprite(mine ? `${r.name} (انت)` : r.name, mine ? "#ffd23f" : "#ffffff");
+        if (screen) l.scale.multiplyScalar(1.5);
+        scene.add(l);
+        labels.set(r.id, l);
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- effects: feathers, dust, the doll's look
+  const fxGroup = new THREE.Group();
+  scene.add(fxGroup);
+  const featherGeo = new THREE.PlaneGeometry(0.22, 0.09);
+  const featherMat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true });
+  const dustMat = new THREE.MeshBasicMaterial({ color: 0xf6dcae, transparent: true, depthWrite: false });
+  const dustGeo = new THREE.SphereGeometry(0.25, 8, 6);
+  const parts: { m: THREE.Mesh; v: THREE.Vector3; life: number; age: number; spin: number; grow: number }[] = [];
+  function burst(at: THREE.Vector3, n: number, kind: "feathers" | "dust") {
+    for (let i = 0; i < n; i++) {
+      const m = new THREE.Mesh(kind === "feathers" ? featherGeo : dustGeo, (kind === "feathers" ? featherMat : dustMat).clone());
+      m.position.copy(at);
+      const a = Math.random() * Math.PI * 2;
+      const up = kind === "feathers" ? 2 + Math.random() * 3 : 0.4 + Math.random() * 0.6;
+      const sp = kind === "feathers" ? 1.5 + Math.random() * 2.5 : 1 + Math.random() * 1.5;
+      fxGroup.add(m);
+      parts.push({ m, v: new THREE.Vector3(Math.cos(a) * sp, up, Math.sin(a) * sp), life: kind === "feathers" ? 1.4 : 0.6, age: 0, spin: (Math.random() - 0.5) * 12, grow: kind === "dust" ? 2.5 : 0 });
+    }
+  }
+  const beamMat = new THREE.MeshBasicMaterial({ color: 0xff2030, transparent: true, opacity: 0, depthWrite: false });
+  const beams: { m: THREE.Mesh; age: number }[] = [];
+  function beam(to: THREE.Vector3) {
+    const from = doll.eyes();
+    const len = from.distanceTo(to);
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.16, len, 8, 1, true), beamMat.clone());
+    m.position.copy(from).add(to).multiplyScalar(0.5);
+    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.clone().sub(from).normalize());
+    fxGroup.add(m);
+    beams.push({ m, age: 0 });
+  }
+
   // ---------------------------------------------------------------- positions (interpolated playback)
-  function sample(): Map<string, Pos> {
-    const out = new Map<string, Pos>();
+  function sample(): Map<string, Pose> {
+    const out = new Map<string, Pose>();
     if (!st) return out;
     const T = serverNow() - DELAY;
     let a: RlFrame | undefined;
@@ -107,261 +155,161 @@ export function createRedlightView(root: HTMLElement, opts: SportViewOpts): Spor
     if (!a) a = frames[0];
     const k = a && b ? Math.max(0, Math.min(1, (T - a.t) / Math.max(1, b.t - a.t))) : 0;
     for (const r of st.runners) {
-      const o = st.out[r.id];
-      if (o && (!a || a.t >= o.at)) {
-        out.set(r.id, { x: o.x, y: r.y, run: false });
-        continue;
-      }
       const pa = a?.r[r.id];
       const pb = b?.r[r.id];
-      if (!pa) out.set(r.id, { x: 0, y: r.y, run: false });
-      else if (!pb) out.set(r.id, { x: pa[0], y: pa[1], run: !!pa[2] });
-      else out.set(r.id, { x: pa[0] + (pb[0] - pa[0]) * k, y: pa[1] + (pb[1] - pa[1]) * k, run: !!(k < 0.5 ? pa[2] : pb[2]) });
+      if (!pa) {
+        out.set(r.id, { x: r.x, z: r.z, y: 0, face: 0, flags: 0 });
+        continue;
+      }
+      if (!pb) {
+        out.set(r.id, { x: pa[0], z: pa[1], y: pa[2], face: pa[3], flags: pa[4] });
+        continue;
+      }
+      let df = pb[3] - pa[3];
+      while (df > Math.PI) df -= Math.PI * 2;
+      while (df < -Math.PI) df += Math.PI * 2;
+      out.set(r.id, { x: pa[0] + (pb[0] - pa[0]) * k, z: pa[1] + (pb[1] - pa[1]) * k, y: pa[2] + (pb[2] - pa[2]) * k, face: pa[3] + df * k, flags: k < 0.5 ? pa[4] : pb[4] });
     }
     return out;
   }
 
-  // ---------------------------------------------------------------- drawing
+  // ---------------------------------------------------------------- cameras
+  const camPos = new THREE.Vector3(0, 14, -22);
+  const camLook = new THREE.Vector3(0, 0, 20);
+  let trauma = 0;
+  function aimCamera(pos: Map<string, Pose>, dt: number, now: number) {
+    if (!st) return;
+    const live = st.runners.filter((r) => !st!.out[r.id]);
+    const avgZ = live.length ? live.reduce((s, r) => s + (pos.get(r.id)?.z ?? 0), 0) / live.length : RL_LEN / 2;
+    let want: THREE.Vector3;
+    let look: THREE.Vector3;
+    const mine = myRunner();
+    const mp = mine ? pos.get(mine.id) : undefined;
+    const outAt = mine ? st.out[mine.id]?.at : undefined;
+    if (st.stage === "intro" && now - st.lightAt < 2600) {
+      // the intro: a slow move from the doll's side back over the crowd
+      const k = Math.min(1, (now - st.lightAt) / 2600);
+      const e = k * k * (3 - 2 * k);
+      want = new THREE.Vector3(12 - e * 12, 9 + e * 4, DOLL_Z - 6 - e * (DOLL_Z + 10));
+      look = new THREE.Vector3(0, 2, 0).lerp(new THREE.Vector3(0, 1, 14), e);
+    } else if (!screen && mp && (!outAt || now - outAt < 1800)) {
+      // chase: behind and above your duck, looking down the field towards the doll
+      want = new THREE.Vector3(mp.x, 4.6, mp.z - 7.4);
+      look = new THREE.Vector3(mp.x, 1.2, mp.z + 8);
+    } else {
+      // broadcast: high behind the pack, the doll in view
+      const z = Math.max(-2, Math.min(RL_LEN - 10, avgZ));
+      want = new THREE.Vector3(0, screen ? 15 : 13, z - (screen ? 15 : 12));
+      look = new THREE.Vector3(0, 2.2, z + (screen ? 15 : 14));
+    }
+    const k = 1 - Math.exp(-dt * 4);
+    camPos.lerp(want, k);
+    camLook.lerp(look, k);
+    camera.position.copy(camPos);
+    // shake: decaying trauma, smooth (sines), on the camera only
+    trauma = Math.max(0, trauma - Math.min(0.1, dt) * 1.6);
+    const sh = trauma * trauma;
+    camera.position.x += Math.sin(now / 37) * 0.35 * sh;
+    camera.position.y += Math.sin(now / 29) * 0.25 * sh;
+    camera.lookAt(camLook);
+  }
+
+  // ---------------------------------------------------------------- per frame
   let W = 0;
   let H = 0;
-  let dpr = 1;
   const size = () => {
-    if (!cv) return;
+    if (!renderer) return;
     const w = wrap.clientWidth;
     const h = wrap.clientHeight;
     const r = wrap.getBoundingClientRect();
     const k = w ? r.width / w : 1;
-    dpr = Math.max(0.5, Math.min(2, (window.devicePixelRatio || 1) * k));
+    // the phone keeps its battery: DPR 1.5 at most there, 2 on the big screen
+    const dpr = Math.max(0.75, Math.min(screen ? 2 : 1.5, (window.devicePixelRatio || 1) * k));
+    if (w === W && h === H && renderer.getPixelRatio() === dpr) return;
     W = Math.max(2, w);
     H = Math.max(2, h);
-    cv.width = Math.round(W * dpr);
-    cv.height = Math.round(H * dpr);
+    renderer.setPixelRatio(dpr);
+    renderer.setSize(W, H, false);
+    camera.aspect = W / H;
+    // a tall phone sees a bit more round the duck
+    camera.fov = screen ? 46 : W < H ? 66 : 56;
+    camera.updateProjectionMatrix();
   };
   const ro = new ResizeObserver(size);
   ro.observe(wrap);
-  size();
 
-  let camX = (VIEW_X0 + VIEW_X1) / 2;
-  function camera(pos: Map<string, Pos>) {
-    // the big screen: the whole field. A phone: closer, following your duck (or the pack when you're out)
-    const fitW = W / (VIEW_X1 - VIEW_X0);
-    const fitH = (H * 0.86) / (VIEW_BOTTOM - VIEW_TOP);
-    if (opts.mode === "screen") {
-      const s = Math.min(fitW, fitH);
-      return { s, cx: (VIEW_X0 + VIEW_X1) / 2, cy: (VIEW_TOP + VIEW_BOTTOM) / 2 };
-    }
-    const s = Math.max(fitW, Math.min(fitH, W / 21));
-    const mine = myRunner();
-    let want: number;
-    const p = mine ? pos.get(mine.id) : undefined;
-    if (p && st && !st.out[mine!.id]) want = p.x + 7;
-    else {
-      const live = st?.runners.filter((r) => !st!.out[r.id]).map((r) => pos.get(r.id)?.x ?? 0) ?? [];
-      want = live.length ? live.reduce((a, b) => a + b, 0) / live.length + 6 : RL_LEN / 2;
-    }
-    const half = W / 2 / s;
-    want = Math.max(VIEW_X0 + half, Math.min(VIEW_X1 - half, want));
-    camX += (want - camX) * 0.12;
-    if (half * 2 >= VIEW_X1 - VIEW_X0) camX = (VIEW_X0 + VIEW_X1) / 2;
-    return { s, cx: camX, cy: (VIEW_TOP + VIEW_BOTTOM) / 2 };
-  }
-
+  const outSeen = new Map<string, number>(); // id -> client time it went out (for the launch)
+  const doneSeen = new Set<string>();
+  let lastLightKey = "";
+  let clock = 0;
+  let lastT = performance.now();
   function draw() {
-    if (!ctx || !cv || !st) return;
+    if (!st) return;
+    const tNow = performance.now();
+    // (the camera eases by real time, so a slow or throttled frame rate never leaves it behind)
+    const rawDt = Math.max(0, (tNow - lastT) / 1000);
+    const dt = Math.min(0.05, rawDt);
+    lastT = tNow;
+    clock += dt;
     const now = serverNow();
     const pos = sample();
-    const cam = camera(pos);
-    const s = cam.s;
-    const shake = now < shakeUntil ? (Math.random() - 0.5) * 6 : 0;
-    const X = (x: number) => W / 2 + (x - cam.cx) * s + shake;
-    const Y = (y: number) => H / 2 + (y * TILT - cam.cy) * s;
-    const Yr = (sy: number) => H / 2 + (sy - cam.cy) * s; // already in screen units
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, W, H);
-    // sky behind everything, the painted wall at the far side, the sand field
-    ctx.fillStyle = "#ffe2b8";
-    ctx.fillRect(0, 0, W, H);
-    const fieldTop = Y(-RL_HALF_W - 2);
-    const fieldBottom = Y(RL_HALF_W + 2);
-    drawWall(ctx, X(VIEW_X0 - 30), Yr(VIEW_TOP - 2), X(VIEW_X1 + 30) - X(VIEW_X0 - 30), fieldTop - Yr(VIEW_TOP - 2), s, now);
-    const grad = ctx.createLinearGradient(0, fieldTop, 0, Math.max(fieldBottom, H));
-    grad.addColorStop(0, "#f3cf8e");
-    grad.addColorStop(1, "#e7b56c");
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, fieldTop, W, H - fieldTop);
-    // lane chalk, start and finish
-    ctx.strokeStyle = "rgba(255,255,255,0.35)";
-    ctx.lineWidth = Math.max(1, s * 0.08);
-    for (let x = 0; x <= RL_LEN; x += 8) {
-      ctx.beginPath();
-      ctx.moveTo(X(x), fieldTop);
-      ctx.lineTo(X(x), fieldBottom);
-      ctx.stroke();
-    }
-    line(ctx, X(0), fieldTop, fieldBottom, "#ffffff", s * 0.35);
-    // the finish: a red-and-white chequered strip
-    const fw = s * 1.2;
-    const rows = 14;
-    for (let i = 0; i < rows; i++) {
-      for (let j = 0; j < 2; j++) {
-        ctx.fillStyle = (i + j) % 2 ? "#e8493d" : "#ffffff";
-        ctx.fillRect(X(RL_LEN) + j * (fw / 2), fieldTop + (i * (fieldBottom - fieldTop)) / rows, fw / 2, (fieldBottom - fieldTop) / rows + 1);
-      }
-    }
-    ctx.fillStyle = "rgba(255,255,255,0.85)";
-    ctx.font = `900 ${Math.max(10, s * 1.6)}px "Noto Kufi Arabic", Tahoma, sans-serif`;
-    ctx.textAlign = "center";
-    ctx.fillText("البداية", X(-3.2), fieldBottom - s * 0.6);
-    ctx.fillText("النهاية", X(RL_LEN + 3.6), fieldBottom - s * 0.6);
-
-    // the doll (watching = front), with the palm behind it
-    drawPalm(ctx, X(DOLL_X + 5), Y(-8), s, now);
-    const facing = dollFacing(now);
-    const watching = st.light === "red" && st.stage === "play";
-    drawDoll(ctx, X(DOLL_X), Y(0), s * DOLL_H, facing, watching, now);
-    // the doll's look on a caught duck
-    for (const e of fx) {
-      if (e.kind !== "beam") continue;
-      const age = (now - e.at) / 500;
-      if (age > 1) continue;
-      ctx.strokeStyle = `rgba(255,40,60,${0.8 * (1 - age)})`;
-      ctx.lineWidth = Math.max(2, s * 0.25);
-      ctx.beginPath();
-      ctx.moveTo(X(DOLL_X) - s * 0.9, Y(0) - s * DOLL_H * 0.74);
-      ctx.lineTo(X(e.x), Y(e.y) - s * DUCK_H * 0.5);
-      ctx.stroke();
-    }
-
-    // the ducks, back to front
-    const mine = myRunner();
-    const order = [...st.runners].sort((a, b) => (pos.get(a.id)?.y ?? a.y) - (pos.get(b.id)?.y ?? b.y));
-    for (const r of order) {
+    // the doll: back turned while singing, turning, watching with red eyes
+    const f = st.stage === "intro" ? 0 : st.stage === "over" ? 1 : st.light === "green" ? Math.max(0, 1 - (now - st.lightAt) / 320) : st.light === "turning" ? Math.min(1, (now - st.lightAt) / RL_TURN_MS) : 1;
+    const ease = f * f * (3 - 2 * f);
+    doll.setFacing(ease, clock, st.stage === "play" && st.light === "red");
+    // ducks
+    for (const r of st.runners) {
+      const d = ducks.get(r.id);
       const p = pos.get(r.id);
-      if (!p) continue;
-      drawDuck(r, p, X(p.x), Y(p.y), s, now, r === mine);
+      if (!d || !p) continue;
+      const outT = outSeen.get(r.id);
+      if (outT !== undefined) {
+        d.launched((tNow - outT) / 1000);
+        labels.get(r.id)?.position.set(0, -50, 0);
+        continue;
+      }
+      const prev = d.root.position;
+      const speed = Math.hypot(p.x - prev.x, p.z - prev.z) / Math.max(dt, 1e-3);
+      d.root.position.set(p.x, 0, p.z);
+      d.root.rotation.y = p.face;
+      if (st.done[r.id] && !(p.flags & 1)) d.celebrate(clock + r.num);
+      else d.pose(clock, dt, Math.min(8, speed), p.flags, p.y);
+      const l = labels.get(r.id);
+      if (l) l.position.set(p.x, 2.35 + p.y, p.z);
     }
-    // feathers
-    for (const e of fx) {
-      if (e.kind !== "feathers") continue;
-      const age = (now - e.at) / 1200;
-      if (age > 1) continue;
-      for (let i = 0; i < 9; i++) {
-        const a = (i / 9) * Math.PI * 2 + e.at;
-        const d = age * s * (2 + (i % 3));
-        ctx.fillStyle = `rgba(255,255,255,${1 - age})`;
-        ctx.beginPath();
-        ctx.ellipse(X(e.x) + Math.cos(a) * d, Y(e.y) - s * DUCK_H * 0.5 + Math.sin(a) * d - age * s * 2, s * 0.35, s * 0.14, a, 0, Math.PI * 2);
-        ctx.fill();
+    // particles
+    for (let i = parts.length - 1; i >= 0; i--) {
+      const q = parts[i];
+      q.age += dt;
+      q.v.y -= (q.grow ? 0.5 : 6) * dt;
+      q.m.position.addScaledVector(q.v, dt);
+      q.m.rotation.x += q.spin * dt;
+      q.m.rotation.z += q.spin * dt * 0.7;
+      if (q.grow) q.m.scale.setScalar(1 + q.age * q.grow);
+      (q.m.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - q.age / q.life);
+      if (q.age > q.life) {
+        fxGroup.remove(q.m);
+        (q.m.material as THREE.Material).dispose();
+        parts.splice(i, 1);
       }
     }
-    while (fx.length && now - fx[0].at > 2000) fx.shift();
-  }
-
-  function line(c: CanvasRenderingContext2D, x: number, y0: number, y1: number, color: string, w: number) {
-    c.strokeStyle = color;
-    c.lineWidth = Math.max(2, w);
-    c.beginPath();
-    c.moveTo(x, y0);
-    c.lineTo(x, y1);
-    c.stroke();
-  }
-
-  /** 0 = its back to the field (singing), 1 = facing the field (watching); turning in between */
-  function dollFacing(now: number) {
-    if (!st || st.stage === "intro") return 0;
-    if (st.stage === "over") return 1;
-    if (st.light === "green") return Math.max(0, 1 - (now - st.lightAt) / 300);
-    if (st.light === "turning") return Math.min(1, (now - st.lightAt) / RL_TURN_MS);
-    return 1;
-  }
-
-  function drawDuck(r: RlRunner, p: Pos, sx: number, sy: number, s: number, now: number, mine: boolean) {
-    if (!ctx || !st) return;
-    const im = sprite(r.char);
-    const h = s * DUCK_H;
-    const w = (h * 64) / 72;
-    const out = st.out[r.id];
-    const done = st.done[r.id];
-    // shadow
-    ctx.fillStyle = "rgba(60,30,0,0.22)";
-    ctx.beginPath();
-    ctx.ellipse(sx, sy, w * 0.32, w * 0.1, 0, 0, Math.PI * 2);
-    ctx.fill();
-    if (im.complete && im.naturalWidth) {
-      const frame = out ? 0 : p.run ? 1 + (Math.floor(now / 90 + r.num) % 4) : 0;
-      ctx.save();
-      ctx.translate(sx, sy);
-      if (out) {
-        // caught: lies down, greyed
-        ctx.rotate(-Math.PI / 2);
-        ctx.globalAlpha = 0.55;
-        ctx.translate(h * 0.15, w * 0.15);
-      } else if (done) {
-        // made it: a happy hop, a few steps past the line (spread out so they don't pile up on it)
-        const since = Math.min(1, (now - done) / 900);
-        ctx.translate(since * s * (2.5 + (r.num % 5) * 1.3), -Math.abs(Math.sin(now / 160 + r.num)) * s * 0.6);
+    for (let i = beams.length - 1; i >= 0; i--) {
+      const b = beams[i];
+      b.age += dt;
+      (b.m.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.85 * (1 - b.age / 0.6));
+      if (b.age > 0.6) {
+        fxGroup.remove(b.m);
+        b.m.geometry.dispose();
+        (b.m.material as THREE.Material).dispose();
+        beams.splice(i, 1);
       }
-      ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(im, frame * 64, 0, 64, 72, -w / 2, -h, w, h);
-      ctx.restore();
     }
-    // name (people) or contestant number above the head; you get an arrow
-    const label = r.pid ? r.name : ar(r.num).padStart(3, "٠");
-    const u = (s * DUCK_H) / 3.4; // label sizes follow the duck size
-    ctx.font = `800 ${Math.max(9, u * (mine ? 0.95 : 0.75))}px "Noto Kufi Arabic", Tahoma, sans-serif`;
-    ctx.textAlign = "center";
-    ctx.lineWidth = Math.max(2, u * 0.18);
-    ctx.strokeStyle = "rgba(27,20,64,0.85)";
-    ctx.fillStyle = out ? "#c9c3d9" : mine ? "#ffd23f" : r.pid ? "#ffffff" : "#e6f6ff";
-    const ly = sy - h - u * 0.25;
-    if (!out || mine) {
-      ctx.strokeText(label, sx, ly);
-      ctx.fillText(label, sx, ly);
-    }
-    if (mine && !out) {
-      ctx.fillStyle = "#ffd23f";
-      ctx.beginPath();
-      const ay = ly - u * 1.4 - Math.abs(Math.sin(now / 200)) * u * 0.4;
-      ctx.moveTo(sx - u * 0.6, ay);
-      ctx.lineTo(sx + u * 0.6, ay);
-      ctx.lineTo(sx, ay + u * 0.8);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-    }
-    // a caught duck says something for a moment
-    if (out && now - out.at < 2600) {
-      const txt = RL_MEMES[out.meme] ?? "";
-      ctx.font = `800 ${Math.max(10, u * 0.85)}px "Noto Kufi Arabic", Tahoma, sans-serif`;
-      const tw = ctx.measureText(txt).width + u * 1.2;
-      const bx = sx;
-      const by = sy - h * 0.9;
-      ctx.fillStyle = "#ffffff";
-      ctx.strokeStyle = "#1b1440";
-      ctx.lineWidth = Math.max(1.5, u * 0.1);
-      roundRect(ctx, bx - tw / 2, by - u * 1.5, tw, u * 1.4, u * 0.5);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = "#1b1440";
-      ctx.fillText(txt, bx, by - u * 0.5);
-    }
-  }
-
-  function roundRect(c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
-    c.beginPath();
-    c.moveTo(x + r, y);
-    c.arcTo(x + w, y, x + w, y + h, r);
-    c.arcTo(x + w, y + h, x, y + h, r);
-    c.arcTo(x, y + h, x, y, r);
-    c.arcTo(x, y, x + w, y, r);
-    c.closePath();
+    arena?.tick(clock);
+    aimCamera(pos, rawDt, now);
+    renderer?.render(scene, camera);
   }
 
   // ---------------------------------------------------------------- HUD
-  const nameOf = (id: string) => {
-    const r = st?.runners.find((x) => x.id === id);
-    return r ? (r.pid ? r.name : r.name) : "";
-  };
   function hud() {
     if (!st) return;
     const now = serverNow();
@@ -372,81 +320,108 @@ export function createRedlightView(root: HTMLElement, opts: SportViewOpts): Spor
     const sec = st.stage === "play" ? Math.max(0, Math.ceil((st.endsAt - now) / 1000)) : 0;
     $(".rl-clock").textContent = st.stage === "intro" ? "استعد" : `${ar(Math.floor(sec / 60))}:${ar(sec % 60).padStart(2, "٠")}`;
     $(".rl-clock").classList.toggle("hurry", st.stage === "play" && sec <= 10);
-    const light = $(".rl-light");
     const lit = st.stage !== "play" ? "" : st.light;
+    const light = $(".rl-light");
     light.className = `rl-light ${lit}`;
     if (lit === "green") {
       const k = Math.min(1, (now - st.lightAt) / Math.max(1, st.lightUntil - st.lightAt));
-      const n = Math.ceil(RL_SONG.length * k);
-      light.innerHTML = `<span>🎵 ${RL_SONG.slice(0, n)}</span>`;
+      light.innerHTML = `<span>🎵 ${RL_SONG.slice(0, Math.ceil(RL_SONG.length * k))}</span>`;
     } else if (lit === "turning") light.innerHTML = `<span>تلف!</span>`;
     else if (lit === "red") light.innerHTML = `<span>وقّف!</span>`;
-    else light.innerHTML = st.stage === "intro" ? `<span>اركض لما تغني · وقّف لما تطالعك</span>` : "";
-    // me
+    else light.innerHTML = st.stage === "intro" ? `<span>الدز والمسكة مسموحين 😈</span>` : "";
+    wrap.classList.toggle("watching", st.stage === "play" && st.light !== "green");
     const mine = myRunner();
     const meEl = $(".rl-me");
     if (mine) {
       const o = st.out[mine.id];
       const d = st.done[mine.id];
       const p = sample().get(mine.id);
-      const pct = Math.round(((d ? RL_LEN : (p?.x ?? 0)) / RL_LEN) * 100);
+      const pct = Math.max(0, Math.min(100, Math.round(((d ? RL_LEN : (p?.z ?? 0)) / RL_LEN) * 100)));
       meEl.className = `rl-me ${o ? "out" : d ? "done" : ""}`;
       meEl.innerHTML = o
-        ? `<b>طحت! 😵</b><span>${RL_MEMES[o.meme] ?? ""}${o.why === "time" ? " · خلص الوقت" : ""}</span>`
+        ? `<b>طحت! 😵</b><span>${esc(RL_MEMES[o.meme] ?? "")}${o.why === "time" ? " · خلص الوقت" : ""}</span>`
         : d
           ? `<b>نجوت! 🎉</b><span>وصلت خط النهاية</span>`
           : `<b>${ar(pct)}٪</b><i class="bar"><i style="width:${pct}%"></i></i>`;
-      runBtn.disabled = !!o || !!d || st.stage !== "play";
-      runBtn.classList.toggle("go", st.stage === "play" && st.light === "green");
-      runBtn.classList.toggle("stop", st.stage === "play" && st.light !== "green");
+      controls.setEnabled(!o && st.stage !== "over");
     } else meEl.className = "rl-me hidden";
-    // the end: who survived
     const over = $(".rl-over");
     if (st.stage === "over" && pad) {
       const alive = st.runners.filter((r) => st!.done[r.id]);
       over.classList.remove("hidden");
-      over.innerHTML = `<h2>${alive.length ? `نجوا ${ar(alive.length)} من ${ar(total)}` : "ولا أحد نجا!"}</h2>
-        <p>${alive.slice(0, 8).map((r) => r.pid ? `<b>${esc(r.name)}</b>` : esc(r.name)).join(" · ")}${alive.length > 8 ? " …" : ""}</p>
-        <p class="pot">🐷 الحصالة: ${ar(st.pot)}</p>`;
+      over.innerHTML = `<h2>${alive.length ? `نجوا ${ar(alive.length)} من ${ar(total)}` : "ولا أحد نجا!"}</h2><p class="pot">🐷 الحصالة: ${ar(st.pot)}</p>`;
     } else over.classList.add("hidden");
   }
-  const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
-  /** new outs and finishers since the last state: effects, sounds, the feed */
+  /** new outs, finishers and light changes since the last state: effects, sounds, the feed */
   function events() {
     if (!st) return;
     const now = serverNow();
-    const feed = $(".rl-feed");
     const pos = sample();
+    const feed = $(".rl-feed");
     for (const [id, o] of Object.entries(st.out)) {
-      if (seenOut.has(id)) continue;
-      seenOut.add(id);
-      if (now - o.at > 4000) continue; // joined late: no fireworks for old news
+      if (outSeen.has(id)) continue;
+      const fresh = now - o.at < 4000;
+      outSeen.set(id, fresh ? performance.now() : performance.now() - 9000);
+      if (!fresh) continue;
+      const p = pos.get(id);
+      const at = new THREE.Vector3(p?.x ?? 0, 1, p?.z ?? 0);
+      if (!pad) {
+        beam(at);
+        burst(at, 16, "feathers");
+      }
       const r = st.runners.find((x) => x.id === id);
-      const y = r?.y ?? pos.get(id)?.y ?? 0;
-      fx.push({ kind: "beam", x: o.x, y, at: now }, { kind: "feathers", x: o.x, y, at: now });
-      shakeUntil = now + 220;
+      const mine = !!r?.pid && r.pid === me();
+      trauma = Math.min(1, trauma + (mine ? 0.9 : screen ? 0.25 : 0.15));
       audio.caught(o.why === "time");
       const el = document.createElement("div");
-      el.className = `rl-f${r?.pid === me() ? " me" : ""}`;
-      el.innerHTML = `<b>${esc(nameOf(id))}</b> ${esc(RL_MEMES[o.meme] ?? "")}`;
+      el.className = `rl-f${mine ? " me" : ""}`;
+      el.innerHTML = `<b>${esc(r?.name ?? "")} ${r ? `<small>${ar(r.num).padStart(3, "٠")}</small>` : ""}</b> ${esc(RL_MEMES[o.meme] ?? "")}`;
       feed.prepend(el);
       while (feed.children.length > 4) feed.lastElementChild?.remove();
       setTimeout(() => el.classList.add("gone"), 3200);
-      if (r?.pid === me()) navigator.vibrate?.(300);
+      if (mine) navigator.vibrate?.(300);
     }
     for (const [id, t] of Object.entries(st.done)) {
-      if (seenDone.has(id)) continue;
-      seenDone.add(id);
+      if (doneSeen.has(id)) continue;
+      doneSeen.add(id);
       if (now - t < 4000) audio.safe(st.runners.find((x) => x.id === id)?.pid === me());
     }
     const key = `${st.stage}:${st.light}:${st.lightAt}`;
-    if (key !== lastLight) {
-      lastLight = key;
+    if (key !== lastLightKey) {
+      lastLightKey = key;
       if (st.stage === "play" && st.light === "green") audio.sing(Math.max(800, st.lightUntil - now));
       else if (st.stage === "play" && st.light === "turning") audio.turn();
       else if (st.stage === "over") audio.end(Object.keys(st.done).length > 0);
       if (st.light !== "green") audio.hush();
+    }
+  }
+
+  /** frame events: pushes, grabs, jumps (sounds, dust, squash) */
+  function frameEvents(f: RlFrame) {
+    if (!f.e) return;
+    const myId = myRunner()?.id;
+    for (const e of f.e) {
+      const [kind, a, b] = e as [string, string, string];
+      const near = !screen && myId !== undefined && (a === myId || b === myId);
+      if (kind === "push") {
+        const d = ducks.get(b);
+        d?.squash(0.35);
+        if (d) burst(d.root.position.clone().add(new THREE.Vector3(0, 0.3, 0)), 5, "dust");
+        audio.push(near || screen);
+        if (b === myId) trauma = Math.min(1, trauma + 0.45);
+      } else if (kind === "whiff") {
+        if (a === myId) audio.whiff();
+      } else if (kind === "grab") {
+        if (near || screen) audio.grab();
+      } else if (kind === "jump") {
+        ducks.get(a)?.squash(0.2);
+        if (a === myId) audio.jump();
+      } else if (kind === "land") {
+        ducks.get(a)?.squash(0.3);
+      } else if (kind === "bump") {
+        if (near) audio.bump();
+      }
     }
   }
 
@@ -456,7 +431,8 @@ export function createRedlightView(root: HTMLElement, opts: SportViewOpts): Spor
   const loop = () => {
     raf = requestAnimationFrame(loop);
     if (!st) return;
-    draw();
+    size();
+    if (!pad) draw();
     hud();
   };
   raf = requestAnimationFrame(loop);
@@ -466,65 +442,37 @@ export function createRedlightView(root: HTMLElement, opts: SportViewOpts): Spor
     if (on) {
       cancelAnimationFrame(raf);
       audio.hush();
-    } else raf = requestAnimationFrame(loop);
+    } else {
+      lastT = performance.now();
+      raf = requestAnimationFrame(loop);
+    }
   }
-
-  // ---------------------------------------------------------------- the run button (and keys on a computer)
-  let send: ((i: FbInput) => void) | null = null;
-  let held = false;
-  let resend = 0;
-  const push = () => send?.({ x: 0, y: 0, a: held, b: false });
-  const hold = (on: boolean) => {
-    if (on === held) return;
-    held = on;
-    runBtn.classList.toggle("held", on);
-    if (on) navigator.vibrate?.(15);
-    push();
-    clearInterval(resend);
-    // while held the phone keeps saying so (a lost "let go" can't leave a duck running)
-    if (on) resend = window.setInterval(push, 200);
-  };
-  runBtn.addEventListener("pointerdown", (e) => {
-    e.preventDefault();
-    audio.unlock();
-    runBtn.setPointerCapture?.(e.pointerId);
-    hold(true);
-  });
-  const up = () => hold(false);
-  runBtn.addEventListener("pointerup", up);
-  runBtn.addEventListener("pointercancel", up);
-  runBtn.addEventListener("lostpointercapture", up);
-  runBtn.addEventListener("contextmenu", (e) => e.preventDefault());
-  const KEYS = new Set([" ", "ArrowRight", "ArrowUp", "d", "w", "Enter"]);
-  const kd = (e: KeyboardEvent) => {
-    if (!send || !KEYS.has(e.key) || e.target instanceof HTMLInputElement) return;
-    e.preventDefault();
-    audio.unlock();
-    hold(true);
-  };
-  const ku = (e: KeyboardEvent) => KEYS.has(e.key) && hold(false);
-  addEventListener("keydown", kd);
-  addEventListener("keyup", ku);
-  addEventListener("blur", up);
   wrap.addEventListener("pointerdown", () => audio.unlock());
+  // (testing: a picture of the field right now, e.g. for the game's card on the home page)
+  (window as unknown as { __rlShot?: () => string }).__rlShot = () => {
+    renderer?.render(scene, camera);
+    return cv?.toDataURL("image/jpeg", 0.86) ?? "";
+  };
+  addEventListener("keydown", audio.unlockKey);
 
   return {
     render(s: GameState) {
       phase = s.phase;
-      players = s.players;
-      void players;
+      const prev = st;
       st = s.redlight;
       setPaused(phase === "lobby" || phase === "end");
+      // the podium and the lobby take the screen: nothing of the game left on top
+      wrap.classList.toggle("gone", phase === "lobby" || phase === "end");
       if (!st) return;
-      if (st.stage === "intro") {
+      if (st.stage === "intro" && prev?.stage !== "intro") {
         // a new game: forget the last one
-        if (seenOut.size || seenDone.size) {
-          seenOut.clear();
-          seenDone.clear();
-          frames.length = 0;
-          $(".rl-feed").innerHTML = "";
-        }
+        outSeen.clear();
+        doneSeen.clear();
+        frames.length = 0;
+        $(".rl-feed").innerHTML = "";
+        rosterKey = "";
       }
+      syncRoster();
       events();
       if (paused) hud();
     },
@@ -534,23 +482,49 @@ export function createRedlightView(root: HTMLElement, opts: SportViewOpts): Spor
       if (!("sv" in f)) return;
       frames.push(f);
       if (frames.length > 40) frames.splice(0, frames.length - 40);
+      frameEvents(f);
     },
     setControl(cb: ((input: FbInput) => void) | null) {
-      send = cb;
-      runBtn.classList.toggle("hidden", !cb);
-      if (!cb) hold(false);
+      // the camera looks down the field (+z): stick right is world -x, stick up is +z
+      controls.set(cb ? (p) => cb({ x: -p.x, y: p.y, a: p.push, b: p.grab, k: p.jump }) : null);
     },
     destroy() {
-      dead = true;
-      void dead;
       cancelAnimationFrame(raf);
-      clearInterval(resend);
       ro.disconnect();
-      removeEventListener("keydown", kd);
-      removeEventListener("keyup", ku);
-      removeEventListener("blur", up);
+      controls.destroy();
       audio.destroy();
+      removeEventListener("keydown", audio.unlockKey);
+      for (const d of ducks.values()) d.dispose();
+      const gl = renderer?.getContext();
+      renderer?.dispose();
+      try {
+        gl?.getExtension("WEBGL_lose_context")?.loseContext();
+      } catch {
+        /* gone */
+      }
       wrap.remove();
     },
   };
+}
+
+/** a name tag that always faces the camera */
+function textSprite(text: string, color: string) {
+  const cv = document.createElement("canvas");
+  cv.width = 256;
+  cv.height = 64;
+  const c = cv.getContext("2d")!;
+  c.font = "800 34px 'Noto Kufi Arabic', Tahoma, sans-serif";
+  c.textAlign = "center";
+  c.textBaseline = "middle";
+  c.lineWidth = 8;
+  c.strokeStyle = "rgba(27,20,64,0.9)";
+  c.strokeText(text, 128, 34);
+  c.fillStyle = color;
+  c.fillText(text, 128, 34);
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true }));
+  s.scale.set(2.4, 0.6, 1);
+  s.renderOrder = 10;
+  return s;
 }

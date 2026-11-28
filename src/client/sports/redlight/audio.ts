@@ -92,6 +92,25 @@ export class RedlightAudio {
     }
     this.song = [];
   }
+  /** a key press counts as the first touch (desktop) */
+  unlockKey = () => this.unlock();
+  push(loud: boolean) {
+    this.burst(0.18, 300, loud ? 0.4 : 0.15, 1.2, 120);
+    this.tone(150, 0.14, "sine", loud ? 0.35 : 0.12, 0, 80);
+  }
+  whiff() {
+    this.burst(0.15, 1600, 0.12, 1, 600);
+  }
+  grab() {
+    this.tone(330, 0.12, "triangle", 0.2, 0, 440);
+    this.tone(440, 0.1, "triangle", 0.16, 0.08);
+  }
+  jump() {
+    this.tone(420, 0.16, "triangle", 0.18, 0, 820);
+  }
+  bump() {
+    this.tone(200, 0.08, "sine", 0.15, 0, 140);
+  }
   turn() {
     this.hush();
     this.burst(0.45, 500, 0.3, 0.8, 2400);

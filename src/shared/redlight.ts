@@ -9,14 +9,12 @@
 export const RL_ID = "redlight";
 /** contestants on the field: people + lobby bots, topped up with numbered computer contestants */
 export const RL_FIELD = 20;
-/** the field (world units): start line at x = 0, finish line at RL_LEN; lanes across y in [-RL_HALF_W, RL_HALF_W] */
-export const RL_LEN = 72;
-export const RL_HALF_W = 15;
-/** running speed (units/s) and how fast a duck speeds up / stops (per second) */
-export const RL_SPEED = 4.6;
-export const RL_ACCEL = 14;
-/** faster than this while the doll watches = caught */
-export const RL_MOVING = 0.45;
+/** the field (metres): ducks start behind z = 0 and run to the finish line at z = RL_LEN; across x in
+ *  [-RL_HALF_W, RL_HALF_W]. Movement itself is src/shared/show/bodies.ts */
+export const RL_LEN = 76;
+export const RL_HALF_W = 17;
+/** faster than this (m/s, a push or a grab counts) while the doll watches = caught */
+export const RL_MOVING = 0.55;
 /** the whole game's clock (s) */
 export const RL_SECONDS = 60;
 /** the doll's head turn (ms) and the time after it before anyone is caught (reaction + network, ms) */
@@ -38,8 +36,9 @@ export interface RlRunner {
   char: string;
   /** the contestant number on the shirt, 1..456 */
   num: number;
-  /** starting lane */
-  y: number;
+  /** starting spot across the field (x) and how far behind the line (z) */
+  x: number;
+  z: number;
 }
 
 export interface RlState {
@@ -60,12 +59,14 @@ export interface RlState {
   pot: number;
 }
 
-/** a position snapshot: per runner [x, y, running 0/1] (2 decimals), the light code, server time */
+/** a position snapshot: per duck [x, z, y, facing, flags (BF in show/bodies.ts)] (2 decimals), the light code,
+ *  server time, and what happened since the last frame (pushes, grabs, jumps) for sounds and effects */
 export interface RlFrame {
   sv: 1;
   t: number;
   L: number;
-  r: Record<string, [number, number, number]>;
+  r: Record<string, [number, number, number, number, number]>;
+  e?: (string | number)[][];
 }
 
 /** light-hearted lines when a duck is caught (made up, nobody mocked) */

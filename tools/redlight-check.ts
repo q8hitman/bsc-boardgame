@@ -7,7 +7,7 @@
 import { io, type Socket } from "socket.io-client";
 
 const url = process.argv[2] ?? "http://localhost:3001";
-const N = 20;
+const N = Number(process.argv[3] ?? 20);
 const CARELESS = new Set([3, 7, 11]); // these keep running ~1.4 s after the song stops
 const t0 = Date.now();
 const ms = () => `${((Date.now() - t0) / 1000).toFixed(1)}s`;
@@ -48,7 +48,7 @@ function drive(p: Phone) {
     }
     if (rl.light === "green") stoppedAt = 0;
     p.held = want;
-    p.s.emit("fb:input", { x: 0, y: 0, a: want, b: false });
+    p.s.emit("fb:input", { x: 0, y: want ? 1 : 0, a: false, b: false });
   }, 100);
 }
 
@@ -101,10 +101,10 @@ async function main() {
     console.log(`  phone ${p.i} out (${o.why})${careless ? " - careless, expected" : " - CAREFUL, NOT EXPECTED"}`);
     if (!careless && o.why === "moved") bad++;
   }
-  for (const i of CARELESS) if (!rl.out[phones[i].id!]) (console.log(`  careless phone ${i} was NOT caught`), bad++);
+  for (const i of CARELESS) if (phones[i] && !rl.out[phones[i].id!]) (console.log(`  careless phone ${i} was NOT caught`), bad++);
   const fps = phones.map((p) => p.frames / Math.max(1, secs - 5.2));
   console.log(`  frames per phone: min ${Math.min(...fps).toFixed(1)}/s, avg ${(fps.reduce((a, b) => a + b, 0) / fps.length).toFixed(1)}/s; avg frame ${(host.bytes / Math.max(1, host.frames)).toFixed(0)} bytes`);
-  console.log(`  winners (people): ${host.st.winnerIds?.length}`);
+  console.log(`  winners (people): ${host.st.winnerIds?.length}; computer ducks out: ${Object.keys(rl.out).filter((k) => k.startsWith("npc")).length} of ${rl.runners.filter((r: any) => !r.pid).length}`);
   console.log(bad ? `FAIL (${bad})` : "PASS");
   process.exit(bad ? 1 : 0);
 }
