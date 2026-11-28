@@ -6,8 +6,8 @@ export type LaneSportId = "bowling" | "golf" | "hoops";
 export const LANE_SPORT_IDS: LaneSportId[] = ["bowling", "golf", "hoops"];
 /** Every game that uses the sports plumbing (phase "sport", GameState.sport, a SportView). Football and pool have
  *  their own server runners (server/football.ts, server/pool.ts). */
-export type SportId = LaneSportId | "football" | "pool";
-export const SPORT_IDS: SportId[] = [...LANE_SPORT_IDS, "football", "pool"];
+export type SportId = LaneSportId | "football" | "pool" | "redlight";
+export const SPORT_IDS: SportId[] = [...LANE_SPORT_IDS, "football", "pool", "redlight"];
 
 /** One shot from a phone. Normalised so every screen size sends the same thing.
  *  - `aim`: radians. Bowling: 0 = straight down the lane, + = to the right. Golf: world direction (0 = +x, π/2 = +z).

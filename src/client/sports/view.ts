@@ -1,4 +1,5 @@
 import type { FbFrame, FbInput } from "../../shared/football/types";
+import type { RlFrame } from "../../shared/redlight";
 import type { PoolShot } from "../../shared/pool/types";
 import type { Shot, SportId } from "../../shared/sports/types";
 import type { GameState } from "../../shared/types";
@@ -27,7 +28,7 @@ export interface SportView {
    *  shot per call and shows the aim while dragging. */
   setInput(onShot: ((shot: Shot | PoolShot) => void) | null): void;
   /** football only: a position snapshot from the server (~15 a second) */
-  fbFrame?(f: FbFrame): void;
+  fbFrame?(f: FbFrame | RlFrame): void;
   /** football only: show on-screen controls (joystick + two buttons; keyboard on a computer) reporting here.
    *  null = just watch. */
   setControl?(onInput: ((input: FbInput) => void) | null): void;
@@ -42,5 +43,6 @@ export async function loadSportView(id: SportId): Promise<SportViewFactory> {
   if (id === "hoops") return (await import("./hoops-view")).createHoopsView;
   if (id === "football") return (await import("./football-view")).createFootballView;
   if (id === "pool") return (await import("./pool-view")).createPoolView;
+  if (id === "redlight") return (await import("./redlight-view")).createRedlightView;
   return (await import("./golf-view")).createGolfView;
 }

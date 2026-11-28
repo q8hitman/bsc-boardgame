@@ -46,3 +46,55 @@ Status: DRAFT, not approved yet. Written 2026-11-21 when the user's weekly limit
 
 ## Next steps once approved
 Load test of the server with N sockets, then the room type for big games, then game 1 («وقف يا بط!») end to end with a spectator screen.
+
+## 2026-11-28: first build, then the user's change of direction
+- **Built (2D):** «وقف يا بط!» with these parts:
+  - Server rules: src/server/redlight.ts.
+  - 20-seat rooms: seatsFor() in src/shared/rules.ts.
+  - The phone pad, the big screen and the phone room.
+  - The test tools/redlight-check.ts: 20 phones; careless phones are caught and careful ones never; about 11 frames/s, about 570 bytes per frame.
+- **User's verdict:** the 2D look is not liked. The game must be **3D**, as close as possible to the popular Squid Game games on Roblox. The server rules and the room plumbing stay; the view gets rebuilt in 3D.
+
+## Research: what the popular ones have (2026-11-28)
+**Roblox games:**
+- Squid Game 2 remake: Season One, Season Two and Mingle modes, pentathlon between rounds, a guard role.
+- Shrimp Game: story cutscenes and music.
+- Red Light Green Light: one long level plus honeycomb, marbles, tug of war and glass bridge, with badges.
+- Squid Minigames: 30+ games, and players vote on the next one.
+- Fish Game: no pushing, several winners allowed.
+- Squid Game X: daily rewards, a guard role, and a random "glass maker" who knows the safe panes.
+- Squid Game Tower: a climbing obby with the doll.
+- Impossible Squid Game: a glass-bridge obby.
+
+**Crab Game (Steam, 35 to 40 players):**
+- Squid Game games, plus original modes: Tag, Bomb Tag, Hide and Seek, Hat King, Lights Out, Stepping Stones, King of the Hill, Color Drive and Floor Is Lava.
+- A cash prize for the last one, proximity chat, items to fight with.
+
+**Squid Game: Unleashed (Netflix):**
+- 32-player party royale.
+- Glass Bridge, Red Light Green Light, Stair Race, Floor is Lava, and later season games.
+
+**The show's games:**
+- Season 1: red light green light, honeycomb, tug of war, marbles, glass bridge, the final.
+- Season 2: six-legged pentathlon, Mingle.
+- Season 3: hide and seek, jump rope, sky squid game.
+
+**What makes them popular:**
+- Faithful 3D arenas.
+- A giant doll that turns its head, and guards.
+- Numbers on matching tracksuits.
+- A dorm lobby with the prize jar.
+- Voting between games.
+- Random roles: guard, glass maker.
+- Badges and rewards.
+- Spectating after you are out.
+
+Sources:
+- https://www.escapistmagazine.com/best-squid-game-experiences-on-roblox/
+- https://en.wikipedia.org/wiki/Crab_Game
+- https://kosgames.com/crab-game-gamemodes-guide-8549/
+- https://www.netflix.com/tudum/articles/squid-game-unleashed-mobile-game-news
+- https://www.netflix.com/tudum/articles/squid-game-games-explained
+- https://www.bluestacks.com/blog/bluestacks-roundups/top-roblox-squid-game-experiences-en.html
+
+**Open (user):** in 3D, are the contestants the club ducks or tracksuit duck models?

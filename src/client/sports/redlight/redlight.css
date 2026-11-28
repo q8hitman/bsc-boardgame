@@ -1,0 +1,62 @@
+/* «وقف يا بط!»: the field fills its box; the HUD sits on top; the run button at the bottom */
+.rl-root { position: absolute; inset: 0; overflow: hidden; background: #ffe2b8; font-family: "Noto Kufi Arabic", Tahoma, sans-serif; color: #1b1440; user-select: none; -webkit-user-select: none; touch-action: none; }
+.rl-cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.rl-hud { position: absolute; inset: 0; pointer-events: none; }
+.rl-top { position: absolute; top: max(8px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); display: flex; gap: 8px; align-items: center; white-space: nowrap; }
+.rl-top > * { background: #fffdf6; border: 3px solid #1b1440; border-radius: 14px; padding: 2px 12px; box-shadow: 0 3px 0 #1b1440; font-weight: 800; font-size: 16px; }
+.rl-clock { min-width: 64px; text-align: center; font-size: 20px !important; }
+.rl-clock.hurry { background: #e8493d !important; color: #fff; animation: rl-pulse .5s infinite alternate; }
+.rl-pot { background: #ffd23f !important; }
+@keyframes rl-pulse { to { transform: scale(1.08); } }
+
+.rl-light { position: absolute; top: calc(max(8px, env(safe-area-inset-top)) + 46px); left: 50%; transform: translateX(-50%); text-align: center; max-width: 92%; }
+.rl-light span { display: inline-block; font-weight: 900; font-size: 20px; padding: 4px 16px; border-radius: 16px; border: 3px solid #1b1440; background: #fffdf6; box-shadow: 0 3px 0 #1b1440; }
+.rl-light.green span { background: #36c26b; color: #fff; }
+.rl-light.turning span { background: #ffd23f; animation: rl-pulse .15s infinite alternate; }
+.rl-light.red span { background: #e8202f; color: #fff; font-size: 30px; padding: 4px 26px; }
+
+.rl-feed { position: absolute; top: calc(max(8px, env(safe-area-inset-top)) + 96px); inset-inline-start: 10px; display: flex; flex-direction: column; gap: 6px; max-width: 60%; }
+.rl-f { background: rgba(27, 20, 64, .82); color: #fff; border-radius: 12px; padding: 3px 10px; font-size: 13px; font-weight: 700; transition: opacity .6s, transform .6s; }
+.rl-f b { color: #ffd23f; }
+.rl-f.me { background: #e8202f; }
+.rl-f.gone { opacity: 0; transform: translateX(-20px); }
+
+.rl-me { position: absolute; bottom: calc(max(12px, env(safe-area-inset-bottom)) + 8px); inset-inline-start: 12px; background: #fffdf6; border: 3px solid #1b1440; border-radius: 16px; padding: 6px 12px; box-shadow: 0 3px 0 #1b1440; display: flex; flex-direction: column; gap: 3px; min-width: 120px; }
+.rl-me b { font-size: 18px; }
+.rl-me span { font-size: 13px; }
+.rl-me .bar { display: block; height: 8px; background: #e6e0f5; border-radius: 6px; overflow: hidden; }
+.rl-me .bar i { display: block; height: 100%; background: #36c26b; }
+.rl-me.out { background: #ffd9dc; }
+.rl-me.done { background: #d9ffe5; }
+.rl-me.hidden { display: none; }
+
+.rl-over { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: #fffdf6; border: 4px solid #1b1440; border-radius: 22px; box-shadow: 0 6px 0 #1b1440; padding: 14px 24px; text-align: center; max-width: 90%; animation: rl-pop .4s; }
+.rl-over h2 { margin: 0 0 6px; font-size: 28px; }
+.rl-over p { margin: 4px 0; font-size: 15px; }
+.rl-over b { color: #2f8cff; }
+.rl-over .pot { font-weight: 800; }
+.rl-over.hidden { display: none; }
+@keyframes rl-pop { from { transform: translate(-50%, -50%) scale(.6); opacity: 0; } }
+
+.rl-run { position: absolute; bottom: calc(max(14px, env(safe-area-inset-bottom)) + 6px); inset-inline-end: 16px; width: 128px; height: 128px; border-radius: 50%; border: 4px solid #1b1440; background: #36c26b; color: #fff; font: 900 26px "Noto Kufi Arabic", Tahoma, sans-serif; box-shadow: 0 6px 0 #1b1440; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.1; touch-action: none; -webkit-tap-highlight-color: transparent; }
+.rl-run small { font-size: 12px; font-weight: 700; opacity: .9; }
+.rl-run.stop { background: #e8202f; }
+.rl-run.held { transform: translateY(5px) scale(.96); box-shadow: 0 1px 0 #1b1440; }
+.rl-run:disabled { background: #b8b3c8; opacity: .8; }
+.rl-run.hidden { display: none; }
+
+/* the big screen: bigger HUD */
+.rl-root.screen .rl-top > * { font-size: 22px; padding: 4px 18px; }
+.rl-root.screen .rl-clock { font-size: 28px !important; }
+.rl-root.screen .rl-light span { font-size: 28px; }
+.rl-root.screen .rl-light.red span { font-size: 44px; }
+.rl-root.screen .rl-f { font-size: 18px; }
+
+/* a phone next to a big screen: just the light, your status and a huge button */
+.rl-root.pad { background: #1b1440; }
+.rl-root.pad .rl-light { top: auto; bottom: 62%; }
+.rl-root.pad .rl-me { left: 50%; right: auto; inset-inline-start: auto; transform: translateX(-50%); bottom: auto; top: 46%; min-width: 220px; }
+.rl-root.pad .rl-feed { display: none; }
+.rl-root.pad .rl-run { left: 50%; right: auto; inset-inline-end: auto; transform: translateX(-50%); width: 170px; height: 170px; font-size: 34px; }
+.rl-root.pad .rl-run.held { transform: translateX(-50%) translateY(5px) scale(.96); }
+.rl-root.pad .rl-over { top: 30%; }

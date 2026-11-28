@@ -1,7 +1,7 @@
 import "./local.css";
 import { CARD_GAME } from "../../shared/cards";
-import { BOARDS, MAX_PLAYERS } from "../../shared/data";
-import { BOARD_SEATS, PARTY_DEFAULT_ROUNDS, RACE_DEFAULT_ROUNDS } from "../../shared/rules";
+import { BOARDS } from "../../shared/data";
+import { BOARD_SEATS, PARTY_DEFAULT_ROUNDS, RACE_DEFAULT_ROUNDS, seatsFor } from "../../shared/rules";
 import { CATALOG } from "../../shared/catalog";
 import { sportCourses } from "../../shared/sports";
 import { startController } from "../controller/controller";
@@ -56,7 +56,7 @@ export function startLocal(app: HTMLElement) {
     if (game.id === "football") warmFootball();
     // a board always has 4 seats (the computer takes the rest); the card game is free: 2 people alone, or bots too
     const cards = !BOARDS[game.id]; // card game and sports: free seats
-    const maxBots = MAX_PLAYERS - cfg.humans;
+    const maxBots = seatsFor(game.id) - cfg.humans;
     if (cards) {
       cfg.bots = Math.min(cfg.bots, maxBots);
       if (cfg.humans + cfg.bots < 2) cfg.bots = 2 - cfg.humans;
@@ -73,14 +73,14 @@ export function startLocal(app: HTMLElement) {
         <h3>كم واحد بيلعب على هالجهاز؟</h3>
         <div class="lp-seg">${[1, 2].map((n) => `<button class="${cfg.humans === n ? "on" : ""}" data-humans="${n}">${n === 1 ? "بروحي" : "اثنين"}</button>`).join("")}</div>
         <p class="lp-sub">تلعب باسم <b>${esc(nameFor(0))}</b>${cfg.humans > 1 ? ` · اللاعب الثاني «${esc(nameFor(1))}»` : ""}</p>
-        ${game.id === "football" ? `<p class="lp-sub">الكمبيوتر يكمّل الفريقين (٥ ضد ٥)</p>` : `<h3>لاعبين كمبيوتر</h3>
+        ${game.id === "football" ? `<p class="lp-sub">الكمبيوتر يكمّل الفريقين (٥ ضد ٥)</p>` : game.id === "redlight" ? `<p class="lp-sub">الكمبيوتر يكمّل الملعب لين ٢٠ متسابق</p>` : `<h3>لاعبين كمبيوتر</h3>
         ${cards
           ? `<div class="lp-step"><button id="bm">−</button><b>${ar(cfg.bots)}</b><button id="bp">+</button></div>`
           : `<p class="lp-sub">البورد ${ar(BOARD_SEATS)} لاعبين دايماً، فالكمبيوتر ياخذ ${ar(cfg.bots)} ${cfg.bots === 1 ? "كرسي" : "كراسي"}</p>`}`}
         ${game.id === "football" ? `<h3>مستوى الكمبيوتر</h3><div class="lp-seg">${["سهل", "عادي", "صعب"].map((n, i) => `<button class="${cfg.level === i ? "on" : ""}" data-level="${i}">${n}</button>`).join("")}</div>` : ""}
         ${game.rounds ? `<h3>عدد الجولات</h3><div class="lp-step"><button id="rm">−</button><b>${ar(cfg.rounds)}</b><button id="rp">+</button></div>` : ""}
         ${cfg.humans > 1 ? `<p class="lp-keys">بالميني قيمز: اللاعب الأول يضغط <kbd>A</kbd> (وخيار ثاني <kbd>S</kbd>)، والثاني <kbd>L</kbd> (وخيار ثاني <kbd>K</kbd>). أو اضغطوا على لوحاتكم.</p>` : ""}
-        <button class="big-btn green" id="go">${game.id === "football" ? "يلا نلعب" : `يلا نلعب (${ar(cfg.humans + cfg.bots)} لاعبين)`}</button>
+        <button class="big-btn green" id="go">${game.id === "football" || game.id === "redlight" ? "يلا نلعب" : `يلا نلعب (${ar(cfg.humans + cfg.bots)} لاعبين)`}</button>
       </div>`;
     app.querySelectorAll<HTMLButtonElement>("[data-game]").forEach((b) => (b.onclick = () => {
       cfg.game = b.dataset.game!;
@@ -172,7 +172,8 @@ export function startLocal(app: HTMLElement) {
   }
   /** football fills both teams with the computer by itself; pool is best one-on-one */
   function botsFor(humans: number) {
-    if (cfg.game === "football") return 0;
+    // football fills both teams by itself, the survival show fills its field with numbered contestants
+    if (cfg.game === "football" || cfg.game === "redlight") return 0;
     if (cfg.game === "pool") return humans > 1 ? 0 : 1;
     return cfg.bots;
   }

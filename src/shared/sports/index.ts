@@ -37,7 +37,7 @@ export interface SportRules<L> {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const SPORTS: Record<LaneSportId, SportRules<any>> = { bowling: BOWLING, golf: GOLF, hoops: HOOPS };
 export const isLaneSport = (id: string): id is LaneSportId => Object.hasOwn(SPORTS, id);
-export const isSportId = (id: string): id is SportId => isLaneSport(id) || id === "football" || id === "pool";
+export const isSportId = (id: string): id is SportId => isLaneSport(id) || id === "football" || id === "pool" || id === "redlight";
 /** what the host picks in the lobby: golf maps, football match lengths (GameState.course holds the id) */
 export function sportCourses(id: string): { id: string; name: string }[] | undefined {
   if (id === "football") return FB_MODES;
@@ -50,4 +50,5 @@ export const SPORT_NAMES: Record<SportId, string> = {
   hoops: HOOPS.name,
   football: "كرة البط",
   pool: "بلياردو البط",
+  redlight: "وقف يا بط!",
 };

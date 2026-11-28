@@ -1,5 +1,6 @@
 import type { FbFrame, FbInput, FbState } from "./football/types";
 import type { PoolShot } from "./pool/types";
+import type { RlFrame, RlState } from "./redlight";
 import type { Replay, Shot, SportState } from "./sports/types";
 export type TileType = "blue" | "red" | "event" | "box" | "duel" | "fork" | "lighthouse" | "shop" | "wheel" | "landmark";
 export type LandmarkId = "fountain" | "farm" | "cave" | "zipline" | "boat" | "waterfall";
@@ -189,6 +190,8 @@ export interface GameState {
   fbLevel?: 0 | 1 | 2;
   /** football while playing */
   football?: FbState;
+  /** «وقف يا بط!» while playing */
+  redlight?: RlState;
   /** football lobby: the club character each player picked (player id -> CLUB id) and their team */
   fbChars?: Record<string, string>;
   fbTeams?: Record<string, 0 | 1>;
@@ -252,5 +255,5 @@ export interface ServerToClient {
   hand: (cards: Card[]) => void;
   kicked: (reason: string) => void;
   /** football: positions of everything that moves, ~15 a second while a match runs */
-  "fb:frame": (f: FbFrame) => void;
+  "fb:frame": (f: FbFrame | RlFrame) => void;
 }

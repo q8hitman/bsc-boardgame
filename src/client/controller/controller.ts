@@ -1,7 +1,7 @@
 import "./controller.css";
 import { BOARDS, DUCKS, ITEMS, MINIGAMES, WHEEL } from "../../shared/data";
 import { CARD_GAME } from "../../shared/cards";
-import { BOARD_SEATS, footballResult, isBoardGame, isCards, isRace, isSport, ranked, sportUnit } from "../../shared/rules";
+import { BOARD_SEATS, footballResult, isBoardGame, isCards, isRace, isSport, ranked, sportUnit, usesFbChannel } from "../../shared/rules";
 import { CATALOG, gameName } from "../../shared/catalog";
 import { sportCourses } from "../../shared/sports";
 import { CLUB } from "../../shared/football/club";
@@ -569,8 +569,9 @@ export function startController(root: HTMLElement, initialCode: string, local?: 
     const status =
       s.phase === "intro" ? "استعد…"
       : s.phase === "final" ? (s.winnerIds?.includes(me) ? "فزت!" : "خلصت اللعبة")
-      : s.phase === "tile" ? ({ bowling: "الفريم الجاي…", golf: "الحفرة الجاية…", hoops: "الجولة الجاية…", football: "", pool: "" }[id] ?? "")
+      : s.phase === "tile" ? ({ bowling: "الفريم الجاي…", golf: "الحفرة الجاية…", hoops: "الجولة الجاية…", football: "", pool: "", redlight: "" }[id] ?? "")
       : id === "football" ? "يلا! العب"
+      : id === "redlight" ? "اضغط مطوّل واركض… ووقّف لما تطالعك"
       : id === "pool" ? (canShoot ? "دورك! اسحب الكيو وفك" : `دور ${esc(s.players.find((x) => s.sport?.open.includes(x.id))?.name ?? "")}`)
       : canShoot ? `دورك! ${what}`
       : "خلصت هالجولة · انتظر الباقين";
@@ -581,7 +582,7 @@ export function startController(root: HTMLElement, initialCode: string, local?: 
       if (sportView) stopSportPad();
       main.innerHTML = line;
       disp?.sportInput(canShoot ? shoot : null);
-      disp?.fbControl(id === "football" && playing ? sendFb : null);
+      disp?.fbControl(usesFbChannel(id) && playing ? sendFb : null);
       return;
     }
     // own view in the pad
@@ -599,7 +600,7 @@ export function startController(root: HTMLElement, initialCode: string, local?: 
         sportView.anim(s);
       }
       sportView.setInput(canShoot ? shoot : null);
-      sportView.setControl?.(id === "football" && playing ? sendFb : null);
+      sportView.setControl?.(usesFbChannel(id) && playing ? sendFb : null);
       return;
     }
     if (sportLoading) return;
@@ -610,12 +611,12 @@ export function startController(root: HTMLElement, initialCode: string, local?: 
     }).then((make) => {
       sportLoading = false;
       if (!make || !sportBox) return;
-      sportView = make(sportBox, { mode: "personal", me: () => me, sound: false, serverNow: () => Date.now() + clock.offset, controllerOnly: id === "football" });
+      sportView = make(sportBox, { mode: "personal", me: () => me, sound: false, serverNow: () => Date.now() + clock.offset, controllerOnly: usesFbChannel(id) });
       sportViewId = id;
       if (st && isSport(st)) {
         sportView.render(st);
         sportView.setInput(st.phase === "sport" && st.sport?.open.includes(me) ? shoot : null);
-        sportView.setControl?.(id === "football" && (st.phase === "sport" || st.phase === "intro") ? sendFb : null);
+        sportView.setControl?.(usesFbChannel(id) && (st.phase === "sport" || st.phase === "intro") ? sendFb : null);
       }
     });
     void p;
@@ -652,6 +653,7 @@ export function startController(root: HTMLElement, initialCode: string, local?: 
       <p class="lob-name">${esc(p.name)}</p>`
         : `${bigFace(s, p)}<h1>${esc(p.name)}</h1>`}
       ${s.boardId === "football" ? footballLobby(s) : ""}
+      ${s.boardId === "redlight" ? `<p class="hint">الكمبيوتر يكمّل الملعب لين ${ar(20)} متسابق. اضغط مطوّل على زر الركض وفك لما البطة تلف</p>` : ""}
       ${isBoardGame(s) ? `<p>اختار قطعتك</p>
       <div class="picker">${DUCKS.map((d, i) => {
         const owner = s.players.find((x) => x.duck === i);
@@ -665,7 +667,7 @@ export function startController(root: HTMLElement, initialCode: string, local?: 
            ${boardPicker(s)}
            ${isBoardGame(s) ? `<div class="stepper"><button id="rm">−</button><span>${ar(s.maxRounds)} جولات</span><button id="rp">+</button></div>` : coursePicker(s)}
            ${seatTools(s)}
-           <button class="big-btn green" id="start" ${s.players.length < (s.boardId === "football" ? 1 : 2) ? "disabled style='opacity:.5'" : ""}>ابدأ اللعبة (${ar(s.players.length)} لاعبين)</button>`
+           <button class="big-btn green" id="start" ${s.players.length < (s.boardId === "football" || s.boardId === "redlight" ? 1 : 2) ? "disabled style='opacity:.5'" : ""}>ابدأ اللعبة (${ar(s.players.length)} لاعبين)</button>`
         : `<p>بانتظار المنظم يبدأ… (${ar(s.players.length)} لاعبين)</p>`}`;
     main.querySelectorAll<HTMLButtonElement>("[data-piece]").forEach((b) =>
       b.addEventListener("click", () => {

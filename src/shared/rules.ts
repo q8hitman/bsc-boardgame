@@ -1,4 +1,6 @@
 import { BOARDS } from "./data";
+import { MAX_PLAYERS } from "./data";
+import { RL_FIELD } from "./redlight";
 import type { GameState, Player } from "./types";
 
 /** Race boards (snakes & ladders): first to the last cell wins; no crumbs, stars or shops. */
@@ -10,9 +12,16 @@ export const BOARD_SEATS = 4;
 
 export const isRace = (s: { boardId: string }) => BOARDS[s.boardId]?.mode === "race";
 /** everything on the sports plumbing: bowling, golf, hoops, football, pool */
-export const isSport = (s: { boardId: string }) => ["bowling", "golf", "hoops", "football", "pool"].includes(s.boardId);
+export const isSport = (s: { boardId: string }) => ["bowling", "golf", "hoops", "football", "pool", "redlight"].includes(s.boardId);
 export const isFootball = (s: { boardId: string }) => s.boardId === "football";
 export const isPool = (s: { boardId: string }) => s.boardId === "pool";
+/** «وقف يا بط!» (the survival show's first game) */
+export const isRedlight = (s: { boardId: string }) => s.boardId === "redlight";
+/** how many people and lobby bots a room holds for a game: 4 at a pool table, 20 on the survival show's field,
+ *  MAX_PLAYERS for everything else */
+export const seatsFor = (boardId: string) => (boardId === "pool" ? 4 : boardId === "redlight" ? RL_FIELD : MAX_PLAYERS);
+/** games played with the football controls (fb:input) and frames (fb:frame) */
+export const usesFbChannel = (boardId: string) => boardId === "football" || boardId === "redlight";
 /** a pool table seats 4 at most (people and computer players) */
 export const POOL_SEATS = 4;
 /** football at full time: "فاز الأزرق!" / "فاز الأحمر!" / "تعادل!" with the score; null for other games */
@@ -24,7 +33,7 @@ export function footballResult(s: { boardId: string; football?: { result?: 0 | 1
 }
 /** the word after a sports total: goals, balls, points or strokes */
 export const sportUnit = (s: { boardId: string; sport?: { better: "high" | "low" } }) =>
-  s.boardId === "football" ? "هدف" : s.boardId === "pool" ? "كرة" : s.sport?.better === "high" ? "نقطة" : "ضربة";
+  s.boardId === "football" ? "هدف" : s.boardId === "pool" ? "كرة" : s.boardId === "redlight" ? "متر" : s.sport?.better === "high" ? "نقطة" : "ضربة";
 /** a map game (island / snakes): exactly 4 seats, the computer fills them */
 export const isBoardGame = (s: { boardId: string }) => !!BOARDS[s.boardId];
 

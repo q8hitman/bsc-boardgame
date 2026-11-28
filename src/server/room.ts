@@ -4,6 +4,7 @@ import {
 import { CardGame } from "./cards";
 import { SportGame } from "./sports";
 import { FootballGame } from "./football";
+import { RedlightGame } from "./redlight";
 import { PoolGame } from "./pool";
 import type { ServerToClient } from "../shared/types";
 import type { GameRunner } from "./runner";
@@ -12,7 +13,7 @@ import { CLUB, isClubChar } from "../shared/football/club";
 import type { FbInput } from "../shared/football/types";
 import type { PoolShot } from "../shared/pool/types";
 import type { LaneSportId } from "../shared/sports/types";
-import { BOARD_SEATS, CARDS_ID, isBoardGame, isCards, isFootball, isPool, isRace, isSport, POOL_SEATS, PARTY_DEFAULT_ROUNDS, RACE_DEFAULT_ROUNDS, RACE_MG_EVERY, RACE_STEPS } from "../shared/rules";
+import { BOARD_SEATS, CARDS_ID, isBoardGame, isCards, isFootball, isPool, isRace, isRedlight, isSport, POOL_SEATS, seatsFor, PARTY_DEFAULT_ROUNDS, RACE_DEFAULT_ROUNDS, RACE_MG_EVERY, RACE_STEPS } from "../shared/rules";
 import type { GameIO, GameSocket } from "./wire";
 import type {
   Anim, Board, BoardNode, GameState, ItemId, MinigameId, Player,
@@ -63,6 +64,7 @@ export class Room {
   readonly sports: SportGame;
   readonly football: FootballGame;
   readonly pool: PoolGame;
+  readonly redlight: RedlightGame;
 
   constructor(private io: IO, public code: string, opts: { screen: boolean } = { screen: true }) {
     this.board = BOARDS.island;
@@ -105,6 +107,7 @@ export class Room {
     };
     this.football = new FootballGame(runnerHost);
     this.pool = new PoolGame(runnerHost);
+    this.redlight = new RedlightGame(runnerHost);
     this.cards = new CardGame({
       get state() {
         return room.state;
@@ -133,7 +136,7 @@ export class Room {
   }
   /** football / pool: the runner for the picked game (bowling, golf and hoops use `sports`) */
   private get runner(): GameRunner | null {
-    return isFootball(this.state) ? this.football : isPool(this.state) ? this.pool : null;
+    return isFootball(this.state) ? this.football : isPool(this.state) ? this.pool : isRedlight(this.state) ? this.redlight : null;
   }
   shoot(playerId: string, shot: PoolShot) {
     if (isPool(this.state)) this.pool.shoot(playerId, shot);
@@ -141,6 +144,7 @@ export class Room {
   }
   fbInput(playerId: string, input: FbInput) {
     if (isFootball(this.state)) this.football.input(playerId, input);
+    else if (isRedlight(this.state)) this.redlight.input(playerId, input);
   }
   /** football lobby: everybody has a club character (no two the same) and a team (kept even) */
   private syncFootballLobby() {
@@ -226,6 +230,7 @@ export class Room {
     this.sports?.stop();
     this.football?.stop();
     this.pool?.stop();
+    this.redlight?.stop();
     this.grace.forEach(clearTimeout);
     this.grace.clear();
     this.cards?.stop();
@@ -269,7 +274,7 @@ export class Room {
       return { ok: true as const, playerId: pl.id, token: tok! };
     }
     if (this.state.phase !== "lobby") return { ok: false as const, error: "اللعبة بدأت. انتظر الجولة الجاية" };
-    if (this.state.players.length >= MAX_PLAYERS) return { ok: false as const, error: "الغرفة مليانة" };
+    if (this.state.players.length >= seatsFor(this.state.boardId)) return { ok: false as const, error: "الغرفة مليانة" };
     if (isPool(this.state) && this.state.players.length >= POOL_SEATS) {
       // a computer player gives up their seat to a person
       const bot = [...this.state.players].reverse().find((x) => x.isBot);
@@ -379,7 +384,7 @@ export class Room {
       s.players = s.players.filter((x) => x.id !== playerId);
       s.organizer = { id: playerId, name: pl.name, connected: true };
     } else {
-      if (s.organizer?.id !== playerId || s.players.length >= MAX_PLAYERS) return;
+      if (s.organizer?.id !== playerId || s.players.length >= seatsFor(s.boardId)) return;
       if (isBoardGame(s) && this.humans >= BOARD_SEATS) return;
       const used = new Set(s.players.map((x) => x.duck));
       const duck = DUCKS.findIndex((_, i) => !used.has(i));
@@ -416,7 +421,7 @@ export class Room {
     this.emit();
   }
   private pushBot() {
-    if (this.state.phase !== "lobby" || this.state.players.length >= (isPool(this.state) ? POOL_SEATS : MAX_PLAYERS)) return false;
+    if (this.state.phase !== "lobby" || this.state.players.length >= seatsFor(this.state.boardId)) return false;
     const used = new Set(this.state.players.map((x) => x.duck));
     const free = DUCKS.map((_, i) => i).filter((i) => !used.has(i));
     const duck = pick(free);
@@ -451,10 +456,10 @@ export class Room {
   setBoard(id: string) {
     if (id === CARDS_ID || isSportId(id)) {
       if (this.state.phase !== "lobby") return;
-      if (id === "pool" && this.humans > POOL_SEATS) return; // too many people for one table
-      if (id === "pool") {
-        // the table seats 4: computer players step aside for people
-        while (this.state.players.length > POOL_SEATS) {
+      if (this.humans > seatsFor(id)) return; // too many people for this game (one pool table; 8 outside the show)
+      {
+        // fewer seats (a pool table, or back from the survival show's 20): computer players step aside for people
+        while (this.state.players.length > seatsFor(id)) {
           const bot = [...this.state.players].reverse().find((x) => x.isBot);
           if (!bot) break;
           this.state.players = this.state.players.filter((x) => x !== bot);
@@ -499,7 +504,7 @@ export class Room {
 
   start() {
     // football: the computer fills both teams, so one person is enough
-    if (this.state.phase !== "lobby" || this.state.players.length < (isFootball(this.state) ? 1 : 2)) return;
+    if (this.state.phase !== "lobby" || this.state.players.length < (isFootball(this.state) || isRedlight(this.state) ? 1 : 2)) return;
     const s = this.state;
     for (const pl of s.players) {
       pl.node = this.board.start;
@@ -512,6 +517,7 @@ export class Room {
     s.bonuses = undefined;
     if (isSport(s)) {
       s.football = undefined;
+      s.redlight = undefined;
       if (this.runner) return this.runner.start();
       return this.sports.start(s.boardId as LaneSportId);
     }
@@ -538,6 +544,7 @@ export class Room {
     this.dispose();
     this.state.sport = undefined;
     this.state.football = undefined;
+    this.state.redlight = undefined;
     this.state.table = undefined;
     this.moving = null;
     this.state.phase = "lobby";

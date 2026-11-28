@@ -7,6 +7,7 @@ import { footballResult, isCards, isRace, isSport, ranked, sportUnit } from "../
 import { gameName } from "../../shared/catalog";
 import type { Shot, SportId } from "../../shared/sports/types";
 import type { FbFrame, FbInput } from "../../shared/football/types";
+import type { RlFrame } from "../../shared/redlight";
 import type { PoolShot } from "../../shared/pool/types";
 import { loadSportView, type SportView } from "../sports/view";
 import { placeholderView } from "../sports/placeholder";
@@ -30,7 +31,7 @@ export interface DisplayHandle {
   /** bowling / golf on a phone: let this player shoot by dragging on the view (null = not now) */
   sportInput(cb: ((shot: Shot | PoolShot) => void) | null): void;
   /** football: a position snapshot (the phone room's own socket feeds it in) */
-  frame(f: FbFrame): void;
+  frame(f: FbFrame | RlFrame): void;
   /** football on a phone: on-screen joystick + buttons over the pitch (null = watch only) */
   fbControl(cb: ((input: FbInput) => void) | null): void;
 }
@@ -319,6 +320,13 @@ export async function startDisplay(root: HTMLElement, opts: DisplayOpts = {}): P
         const sp = s.sport;
         const fr = footballResult(s);
         if (fr) modal(`<div class="panel"><div class="icon">${icon("trophy", 130)}</div><h1>${esc(fr.title)}</h1><p>الأزرق ${fr.score} الأحمر</p></div>`, 4000);
+        else if (s.redlight) {
+          // the survival show: how many made it, and the people among them
+          const rl = s.redlight;
+          const alive = rl.runners.filter((r) => rl.done[r.id]).length;
+          const people = s.players.filter((x) => s.winnerIds?.includes(x.id)).map((x) => esc(x.name));
+          modal(`<div class="panel"><div class="icon">${icon("trophy", 130)}</div><h1>${alive ? `نجوا ${ar(alive)} من ${ar(rl.runners.length)}` : "ولا أحد نجا!"}</h1><p>${people.length ? people.join("، ") : "ولا واحد منكم 😅"}</p><p>🐷 الحصالة: ${ar(rl.pot)}</p></div>`, 4000);
+        }
         else if (p && sp)
           modal(`<div class="panel"><div class="icon">${icon("trophy", 130)}</div><h1>${esc(p.name)} فاز!</h1><p>${ar(sp.total[p.id] ?? 0)} ${sportUnit(s)}</p><div class="icon">${tokenImg(p.duck, 150)}</div></div>`, 4000);
         return;
