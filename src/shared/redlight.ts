@@ -1,4 +1,4 @@
-/** «وقف يا بط!» — the first game of the duck survival show (our own take on red light / green light).
+/** «ضوء أحمر، ضوء أخضر» — the first game of the duck survival show (our own take on red light / green light).
  *  Everybody runs to the finish line while the giant duck doll sings with its back turned. When the song stops it
  *  turns round and watches: anyone still moving is out. Whoever crosses the line before the clock runs out survives.
  *
@@ -69,20 +69,5 @@ export interface RlFrame {
   e?: (string | number)[][];
 }
 
-/** light-hearted lines when a duck is caught (made up, nobody mocked) */
-export const RL_MEMES = [
-  "شفتك!",
-  "وين رايح يا حلو؟",
-  "حتى الرمشة محسوبة",
-  "تحرّكت؟ 🤨",
-  "طارت الريشة",
-  "كان قريب… بس لا",
-  "ما تقدر تخدعني",
-  "اوووه لا",
-  "روح البيت مع السلامة",
-  "رجليك سبقوا مخك",
-  "البطة ما تنام",
-  "خلاص، فرّخت",
-];
-/** what the doll sings while its back is turned (our own chant) */
-export const RL_SONG = "يا بطّة يا بطّة… لا تتحرّكين!";
+/** what the feed says when a duck is out (one plain word, like the show's announcer) */
+export const RL_MEMES = ["انطرد"];

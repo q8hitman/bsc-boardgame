@@ -15,7 +15,7 @@ export const isRace = (s: { boardId: string }) => BOARDS[s.boardId]?.mode === "r
 export const isSport = (s: { boardId: string }) => ["bowling", "golf", "hoops", "football", "pool", "redlight"].includes(s.boardId);
 export const isFootball = (s: { boardId: string }) => s.boardId === "football";
 export const isPool = (s: { boardId: string }) => s.boardId === "pool";
-/** «وقف يا بط!» (the survival show's first game) */
+/** «ضوء أحمر، ضوء أخضر» (the survival show's first game) */
 export const isRedlight = (s: { boardId: string }) => s.boardId === "redlight";
 /** how many people and lobby bots a room holds for a game: 4 at a pool table, 20 on the survival show's field,
  *  MAX_PLAYERS for everything else */

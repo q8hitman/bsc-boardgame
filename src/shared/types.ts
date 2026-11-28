@@ -190,7 +190,7 @@ export interface GameState {
   fbLevel?: 0 | 1 | 2;
   /** football while playing */
   football?: FbState;
-  /** «وقف يا بط!» while playing */
+  /** «ضوء أحمر، ضوء أخضر» while playing */
   redlight?: RlState;
   /** football lobby: the club character each player picked (player id -> CLUB id) and their team */
   fbChars?: Record<string, string>;

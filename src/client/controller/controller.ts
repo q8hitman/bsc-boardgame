@@ -571,7 +571,7 @@ export function startController(root: HTMLElement, initialCode: string, local?: 
       : s.phase === "final" ? (s.winnerIds?.includes(me) ? "فزت!" : "خلصت اللعبة")
       : s.phase === "tile" ? ({ bowling: "الفريم الجاي…", golf: "الحفرة الجاية…", hoops: "الجولة الجاية…", football: "", pool: "", redlight: "" }[id] ?? "")
       : id === "football" ? "يلا! العب"
-      : id === "redlight" ? "حرّك وادز… بس وقّف لما تطالعك"
+      : id === "redlight" ? "تحرّك وقت الأخضر · وقّف وقت الأحمر"
       : id === "pool" ? (canShoot ? "دورك! اسحب الكيو وفك" : `دور ${esc(s.players.find((x) => s.sport?.open.includes(x.id))?.name ?? "")}`)
       : canShoot ? `دورك! ${what}`
       : "خلصت هالجولة · انتظر الباقين";
@@ -653,7 +653,7 @@ export function startController(root: HTMLElement, initialCode: string, local?: 
       <p class="lob-name">${esc(p.name)}</p>`
         : `${bigFace(s, p)}<h1>${esc(p.name)}</h1>`}
       ${s.boardId === "football" ? footballLobby(s) : ""}
-      ${s.boardId === "redlight" ? `<p class="hint">الكمبيوتر يكمّل الملعب لين ${ar(20)} متسابق. حرّك بطتك، وادز ومسك غيرك… بس لما البطة الكبيرة تلف وقّف!</p>` : ""}
+      ${s.boardId === "redlight" ? `<p class="hint">الكمبيوتر يكمّل الملعب لين ${ar(20)} متسابق. تحرّك وقت الضوء الأخضر، وقّف وقت الأحمر. الدز والمسكة مسموحين</p>` : ""}
       ${isBoardGame(s) ? `<p>اختار قطعتك</p>
       <div class="picker">${DUCKS.map((d, i) => {
         const owner = s.players.find((x) => x.duck === i);

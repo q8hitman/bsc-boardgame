@@ -18,7 +18,7 @@ export interface GameInfo {
 }
 
 export const CATALOG: GameInfo[] = [
-  { id: "redlight", name: SPORT_NAMES.redlight, kind: "sport", tag: "تحدي البقاء: اركض لما البطة تغني، ووقّف لما تطالعك", players: "١–٢٠", minutes: "٢ د", badge: "جديد" },
+  { id: "redlight", name: SPORT_NAMES.redlight, kind: "sport", tag: "تحدي البقاء: تحرّك وقت الأخضر، ووقّف وقت الأحمر. الدز مسموح", players: "١–٢٠", minutes: "٢ د", badge: "جديد" },
   { id: "football", name: SPORT_NAMES.football, kind: "sport", tag: "مباراة ٥ ضد ٥. مرّر وسدّد وافتك الكورة", players: "١–٨", minutes: "٣–١٠ د", badge: "جديد" },
   { id: "pool", name: SPORT_NAMES.pool, kind: "sport", tag: "دخّل كراتك قبل خصمك", players: "٢–٤", minutes: "٨ د", badge: "جديد" },
   { id: "bowling", name: SPORT_NAMES.bowling, kind: "sport", tag: "الكل يرمي سوا · منو يطيّح أكثر؟", players: "١–٨", minutes: "٣ د", badge: "جديد" },

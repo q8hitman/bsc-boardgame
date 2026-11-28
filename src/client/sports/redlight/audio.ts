@@ -1,4 +1,4 @@
-/** «وقف يا بط!» sounds, all synthesized (WebAudio, no files): the doll's little song while its back is turned (our
+/** «ضوء أحمر، ضوء أخضر» sounds, all synthesized (WebAudio, no files): the doll's little song while its back is turned (our
  *  own tune, squeezed into however long it sings), a whoosh and a tick when it turns, a boing and a crowd "ooh" when
  *  a duck is caught, a chime for every duck that makes it, and a short fanfare (or a sad slide) at the end. */
 export class RedlightAudio {

@@ -1,4 +1,4 @@
-/* «وقف يا بط!»: the field fills its box; the HUD sits on top; the run button at the bottom */
+/* «ضوء أحمر، ضوء أخضر»: the 3D field fills its box; the HUD sits on top; the stick and buttons at the bottom */
 .rl-root { position: absolute; inset: 0; overflow: hidden; background: #ffe2b8; font-family: "Noto Kufi Arabic", Tahoma, sans-serif; color: #1b1440; user-select: none; -webkit-user-select: none; touch-action: none; }
 .rl-cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .rl-hud { position: absolute; inset: 0; pointer-events: none; }

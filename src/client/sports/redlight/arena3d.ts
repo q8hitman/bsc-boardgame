@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { RL_HALF_W, RL_LEN } from "../../../shared/redlight";
 import { outline, toon } from "./duck3d";
 
-/** The «وقف يا بط!» arena: a sand field between tall walls painted with a Kuwaiti sky (clouds, gulls, the Kuwait
+/** The «ضوء أحمر، ضوء أخضر» arena: a sand field between tall walls painted with a Kuwaiti sky (clouds, gulls, the Kuwait
  *  Towers), a white start line, a chequered finish line, bunting along the wall tops, a big palm behind the doll,
  *  warm sunlight. Returns a tick for the moving bits (clouds on the mural drift, bunting sways). */
 
@@ -250,10 +250,10 @@ export function buildArena(scene: THREE.Scene) {
         c.lineWidth = 10;
         c.strokeRect(5, 5, 502, 102);
         c.fillStyle = "#e8202f";
-        c.font = "900 64px 'Noto Kufi Arabic', Tahoma, sans-serif";
+        c.font = "900 50px 'Noto Kufi Arabic', Tahoma, sans-serif";
         c.textAlign = "center";
         c.textBaseline = "middle";
-        c.fillText("وقف يا بط!", 256, 62);
+        c.fillText("ضوء أحمر · ضوء أخضر", 256, 62);
       }),
     }),
   );

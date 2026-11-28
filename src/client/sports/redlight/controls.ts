@@ -145,6 +145,12 @@ export class ShowControls {
     if (active) this.timer = window.setInterval(() => this.cb?.(this.state()), 120);
   }
 
+  /** send the current state again (something outside the pad changed what it means, e.g. the camera turned) */
+  resend() {
+    const s = this.state();
+    if (this.cb && (s.x !== 0 || s.y !== 0)) this.cb(s);
+  }
+
   set(cb: ((p: ShowPad) => void) | null) {
     this.cb = cb;
     this.el.classList.toggle("hidden", !cb);

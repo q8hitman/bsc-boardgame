@@ -31,7 +31,7 @@ interface Brain {
   stop: boolean;
 }
 
-/** «وقف يا بط!»: see src/shared/redlight.ts. Every duck moves freely (stick, push, grab, jump:
+/** «ضوء أحمر، ضوء أخضر»: see src/shared/redlight.ts. Every duck moves freely (stick, push, grab, jump:
  *  src/shared/show/bodies.ts). Flow: intro -> play (green / turning / red, until everyone is out or across, or the
  *  clock runs out) -> final -> end. Moving while the doll watches puts you out, even if someone pushed or dragged you.
  *  GameState.sport.total = metres reached, survivors on top. */
@@ -128,7 +128,7 @@ export class RedlightGame implements GameRunner {
     s.football = undefined;
     this.updateTotals();
     this.h.setPhase("intro");
-    this.emit({ kind: "banner", title: "وقف يا بط!", text: "اركض لما البطة الكبيرة تغني. لما تلف وتطالعكم وقّف! اللي يتحرك يطلع… حتى لو أحد دزّه" });
+    this.emit({ kind: "banner", title: "ضوء أحمر، ضوء أخضر", text: "تحرّك وقت الضوء الأخضر. لما تلف الدمية: ضوء أحمر، واللي يتحرك ينطرد… حتى لو أحد دزّه" });
     // the loop runs through the intro too: people can walk about and shove each other behind the line
     this.last = now;
     this.loop = setInterval(() => this.tick(), TICK_MS);

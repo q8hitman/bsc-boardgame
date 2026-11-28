@@ -50,5 +50,5 @@ export const SPORT_NAMES: Record<SportId, string> = {
   hoops: HOOPS.name,
   football: "كرة البط",
   pool: "بلياردو البط",
-  redlight: "وقف يا بط!",
+  redlight: "ضوء أحمر، ضوء أخضر",
 };

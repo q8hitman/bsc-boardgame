@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { FbFrame, FbInput } from "../../shared/football/types";
-import { RL_LEN, RL_MEMES, RL_SONG, RL_TURN_MS, type RlFrame, type RlState } from "../../shared/redlight";
+import { RL_HALF_W, RL_LEN, RL_TURN_MS, type RlFrame, type RlState } from "../../shared/redlight";
 import type { GameState } from "../../shared/types";
 import { buildArena } from "./redlight/arena3d";
 import { RedlightAudio } from "./redlight/audio";
@@ -10,7 +10,7 @@ import { type Duck3D, makeDuck } from "./redlight/duck3d";
 import "./redlight/redlight.css";
 import type { SportView, SportViewOpts } from "./view";
 
-/** «وقف يا بط!» in 3D: the arena, every contestant, the giant duck doll, the HUD and the controls.
+/** «ضوء أحمر، ضوء أخضر» in 3D: the arena, every contestant, the giant duck doll, the HUD and the controls.
  *  - "screen": the projector / big screen. A broadcast camera over the field that follows the pack.
  *  - "personal": a phone. A chase camera behind your duck; the stick and buttons when you play.
  *  - controllerOnly: a phone next to a big screen. No 3D: the stick, the buttons, the light and your status. */
@@ -96,8 +96,9 @@ export function createRedlightView(root: HTMLElement, opts: SportViewOpts): Spor
       d.root.position.set(r.x, 0, r.z);
       scene.add(d.root);
       ducks.set(r.id, d);
-      // people get a name tag (the character's name); you get yours in gold
-      if (r.pid) {
+      // people get a name tag (the character's name). On your own phone your duck has none (it's right in front
+      // of you, like Roblox); on the big screen yours is gold
+      if (r.pid && !(r.pid === me() && !screen)) {
         const mine = r.pid === me();
         const l = textSprite(mine ? `${r.name} (انت)` : r.name, mine ? "#ffd23f" : "#ffffff");
         if (screen) l.scale.multiplyScalar(1.5);
@@ -177,6 +178,13 @@ export function createRedlightView(root: HTMLElement, opts: SportViewOpts): Spor
   const camPos = new THREE.Vector3(0, 14, -22);
   const camLook = new THREE.Vector3(0, 0, 20);
   let trauma = 0;
+  /** the player's own camera, like Roblox: it orbits your duck. yaw: which way round (PI = behind, looking down the
+   *  field), pitch: how far above (radians), dist: how far. A swipe on the screen turns it; the wheel zooms. */
+  const orbit = { yaw: Math.PI, pitch: 0.3, dist: 5.2 };
+  const orbitAt = new THREE.Vector3(0, 1.5, 0);
+  let orbitReady = false;
+  /** where "forward" is for the stick: the camera's view on the ground */
+  const camForward = () => ({ x: -Math.sin(orbit.yaw), z: -Math.cos(orbit.yaw) });
   function aimCamera(pos: Map<string, Pose>, dt: number, now: number) {
     if (!st) return;
     const live = st.runners.filter((r) => !st!.out[r.id]);
@@ -193,10 +201,33 @@ export function createRedlightView(root: HTMLElement, opts: SportViewOpts): Spor
       want = new THREE.Vector3(12 - e * 12, 9 + e * 4, DOLL_Z - 6 - e * (DOLL_Z + 10));
       look = new THREE.Vector3(0, 2, 0).lerp(new THREE.Vector3(0, 1, 14), e);
     } else if (!screen && mp && (!outAt || now - outAt < 1800)) {
-      // chase: behind and above your duck, looking down the field towards the doll
-      want = new THREE.Vector3(mp.x, 4.6, mp.z - 7.4);
-      look = new THREE.Vector3(mp.x, 1.2, mp.z + 8);
+      // your own camera: over the shoulder, orbiting your duck (it follows quickly, it turns only when you swipe)
+      const ko = orbitReady ? 1 - Math.exp(-dt * 14) : 1;
+      orbitAt.lerp(new THREE.Vector3(mp.x, 1.45 + mp.y * 0.6, mp.z), ko);
+      const cp = Math.cos(orbit.pitch);
+      const c = new THREE.Vector3(
+        orbitAt.x + Math.sin(orbit.yaw) * cp * orbit.dist,
+        orbitAt.y + Math.sin(orbit.pitch) * orbit.dist,
+        orbitAt.z + Math.cos(orbit.yaw) * cp * orbit.dist,
+      );
+      // never behind a wall or under the floor
+      c.x = Math.max(-RL_HALF_W - 2.4, Math.min(RL_HALF_W + 2.4, c.x));
+      c.z = Math.max(-8.4, Math.min(RL_LEN + 17.4, c.z));
+      c.y = Math.max(0.5, c.y);
+      // from the intro (or the broadcast) glide in once, then stick to the duck
+      const k2 = orbitReady ? 1 : 1 - Math.exp(-dt * 5);
+      camPos.lerp(c, k2);
+      camLook.lerp(orbitAt, k2);
+      if (camPos.distanceTo(c) < 0.05) orbitReady = true;
+      camera.position.copy(camPos);
+      trauma = Math.max(0, trauma - Math.min(0.1, dt) * 1.6);
+      const sh2 = trauma * trauma;
+      camera.position.x += Math.sin(now / 37) * 0.25 * sh2;
+      camera.position.y += Math.sin(now / 29) * 0.18 * sh2;
+      camera.lookAt(camLook);
+      return;
     } else {
+      orbitReady = false;
       // broadcast: high behind the pack, the doll in view
       const z = Math.max(-2, Math.min(RL_LEN - 10, avgZ));
       want = new THREE.Vector3(0, screen ? 15 : 13, z - (screen ? 15 : 12));
@@ -232,7 +263,7 @@ export function createRedlightView(root: HTMLElement, opts: SportViewOpts): Spor
     renderer.setSize(W, H, false);
     camera.aspect = W / H;
     // a tall phone sees a bit more round the duck
-    camera.fov = screen ? 46 : W < H ? 66 : 56;
+    camera.fov = screen ? 46 : W < H ? 72 : 62;
     camera.updateProjectionMatrix();
   };
   const ro = new ResizeObserver(size);
@@ -323,12 +354,10 @@ export function createRedlightView(root: HTMLElement, opts: SportViewOpts): Spor
     const lit = st.stage !== "play" ? "" : st.light;
     const light = $(".rl-light");
     light.className = `rl-light ${lit}`;
-    if (lit === "green") {
-      const k = Math.min(1, (now - st.lightAt) / Math.max(1, st.lightUntil - st.lightAt));
-      light.innerHTML = `<span>🎵 ${RL_SONG.slice(0, Math.ceil(RL_SONG.length * k))}</span>`;
-    } else if (lit === "turning") light.innerHTML = `<span>تلف!</span>`;
-    else if (lit === "red") light.innerHTML = `<span>وقّف!</span>`;
-    else light.innerHTML = st.stage === "intro" ? `<span>الدز والمسكة مسموحين 😈</span>` : "";
+    if (lit === "green") light.innerHTML = `<span>ضوء أخضر</span>`;
+    else if (lit === "turning") light.innerHTML = `<span>تلف…</span>`;
+    else if (lit === "red") light.innerHTML = `<span>ضوء أحمر</span>`;
+    else light.innerHTML = st.stage === "intro" ? `<span>الدز والمسكة مسموحين</span>` : "";
     wrap.classList.toggle("watching", st.stage === "play" && st.light !== "green");
     const mine = myRunner();
     const meEl = $(".rl-me");
@@ -339,9 +368,9 @@ export function createRedlightView(root: HTMLElement, opts: SportViewOpts): Spor
       const pct = Math.max(0, Math.min(100, Math.round(((d ? RL_LEN : (p?.z ?? 0)) / RL_LEN) * 100)));
       meEl.className = `rl-me ${o ? "out" : d ? "done" : ""}`;
       meEl.innerHTML = o
-        ? `<b>طحت! 😵</b><span>${esc(RL_MEMES[o.meme] ?? "")}${o.why === "time" ? " · خلص الوقت" : ""}</span>`
+        ? `<b>انطردت</b><span>${o.why === "time" ? "خلص الوقت" : "تحرّكت وقت الضوء الأحمر"}</span>`
         : d
-          ? `<b>نجوت! 🎉</b><span>وصلت خط النهاية</span>`
+          ? `<b>نجيت</b><span>عدّيت خط النهاية</span>`
           : `<b>${ar(pct)}٪</b><i class="bar"><i style="width:${pct}%"></i></i>`;
       controls.setEnabled(!o && st.stage !== "over");
     } else meEl.className = "rl-me hidden";
@@ -376,7 +405,7 @@ export function createRedlightView(root: HTMLElement, opts: SportViewOpts): Spor
       audio.caught(o.why === "time");
       const el = document.createElement("div");
       el.className = `rl-f${mine ? " me" : ""}`;
-      el.innerHTML = `<b>${esc(r?.name ?? "")} ${r ? `<small>${ar(r.num).padStart(3, "٠")}</small>` : ""}</b> ${esc(RL_MEMES[o.meme] ?? "")}`;
+      el.innerHTML = `<small>${r ? ar(r.num).padStart(3, "٠") : ""}</small> <b>${esc(r?.name ?? "")}</b> ${o.why === "time" ? "ما لحق" : "انطرد"}`;
       feed.prepend(el);
       while (feed.children.length > 4) feed.lastElementChild?.remove();
       setTimeout(() => el.classList.add("gone"), 3200);
@@ -425,6 +454,9 @@ export function createRedlightView(root: HTMLElement, opts: SportViewOpts): Spor
     }
   }
 
+  /** resend the controls now (the camera turned while the stick was held) */
+  let sendNow: (() => void) | null = null;
+
   // ---------------------------------------------------------------- loop
   let raf = 0;
   let paused = false;
@@ -448,6 +480,38 @@ export function createRedlightView(root: HTMLElement, opts: SportViewOpts): Spor
     }
   }
   wrap.addEventListener("pointerdown", () => audio.unlock());
+  if (cv && !screen) {
+    let dragId: number | null = null;
+    let lx = 0;
+    let ly = 0;
+    cv.style.touchAction = "none";
+    cv.addEventListener("pointerdown", (e) => {
+      if (dragId !== null) return;
+      dragId = e.pointerId;
+      lx = e.clientX;
+      ly = e.clientY;
+      cv.setPointerCapture?.(e.pointerId);
+    });
+    cv.addEventListener("pointermove", (e) => {
+      if (e.pointerId !== dragId) return;
+      const dx = e.clientX - lx;
+      const dy = e.clientY - ly;
+      lx = e.clientX;
+      ly = e.clientY;
+      // a full swipe across the screen turns about half way round
+      orbit.yaw -= (dx / Math.max(300, W)) * Math.PI * 1.1;
+      orbit.pitch = Math.max(0.05, Math.min(1.2, orbit.pitch + (dy / Math.max(300, H)) * 2));
+      sendNow?.();
+    });
+    const end = (e: PointerEvent) => e.pointerId === dragId && (dragId = null);
+    cv.addEventListener("pointerup", end);
+    cv.addEventListener("pointercancel", end);
+    cv.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      orbit.dist = Math.max(3, Math.min(11, orbit.dist * (e.deltaY > 0 ? 1.1 : 0.9)));
+    }, { passive: false });
+    cv.addEventListener("contextmenu", (e) => e.preventDefault());
+  }
   // (testing: a picture of the field right now, e.g. for the game's card on the home page)
   (window as unknown as { __rlShot?: () => string }).__rlShot = () => {
     renderer?.render(scene, camera);
@@ -485,8 +549,15 @@ export function createRedlightView(root: HTMLElement, opts: SportViewOpts): Spor
       frameEvents(f);
     },
     setControl(cb: ((input: FbInput) => void) | null) {
-      // the camera looks down the field (+z): stick right is world -x, stick up is +z
-      controls.set(cb ? (p) => cb({ x: -p.x, y: p.y, a: p.push, b: p.grab, k: p.jump }) : null);
+      // the stick is relative to the camera, like Roblox: up = where the camera looks, right = the screen's right
+      const toWorld = (p: { x: number; y: number; push: boolean; grab: boolean; jump: boolean }): FbInput => {
+        const f = screen ? { x: 0, z: 1 } : camForward();
+        // the camera's right on the ground is forward x up = (-f.z, f.x)
+        return { x: -f.z * p.x + f.x * p.y, y: f.x * p.x + f.z * p.y, a: p.push, b: p.grab, k: p.jump };
+      };
+      controls.set(cb ? (p) => cb(toWorld(p)) : null);
+      // turning the camera while the stick is held changes where the duck goes: tell the server right away
+      sendNow = cb ? () => controls.resend() : null;
     },
     destroy() {
       cancelAnimationFrame(raf);
