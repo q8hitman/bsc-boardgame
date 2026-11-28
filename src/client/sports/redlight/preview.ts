@@ -69,21 +69,23 @@ export async function stageThumb(w = 960, h = 540) {
   const chars = ["fayzah", "ali", "ahmad", "tima", "rawan", "shouq", "loujain", "bassam", "ruaa", "hora", "zainab", "amna", "hajar", "jenan", "maha", "samiyeh"];
   // a frozen crowd two-thirds down the field: some caught mid-stride, one being thrown out
   const z0 = RL_LEN - 12;
+  const { makeClubDuck, loadDuck } = await import("../show/character");
+  await loadDuck();
   const ducks = chars.map((c, i) => {
-    const d = makeDuck(17 + i * 29, c);
+    const d = makeClubDuck(17 + i * 29, c);
     const row = Math.floor(i / 6);
     d.root.position.set(-11 + (i % 6) * 4.4 + (row % 2) * 2.1 + Math.sin(i * 3.1) * 0.6, 0, z0 - row * 3.2 + Math.cos(i * 1.7) * 1.1);
     d.root.rotation.y = Math.sin(i * 2.3) * 0.25;
     scene.add(d.root);
     return d;
   });
-  // let the character colours (read from the sprites) arrive
-  await new Promise((res) => setTimeout(res, 700));
+  // let every model come in
+  await new Promise((res) => setTimeout(res, 900));
   ducks.forEach((d, i) => {
     if (i === 2) d.launched(0.32);
-    else if (i === 3) d.pose(0.3, 0.016, 0, 16, 0); // a troll shoving
-    else if (i === 4) d.pose(0.3, 0.016, 0, 2, 0); // the one shoved
-    else d.pose(0.1 + i * 0.37, 0.016, i % 3 === 0 ? 4 : 0, i % 3 === 0 ? 1 : 0, 0);
+    else if (i === 3) d.pose(0.3, 0.2, 0, 16, 0); // a troll shoving
+    else if (i === 4) d.pose(0.3, 0.2, 0, 2, 0); // the one shoved
+    else d.pose(0.1 + i * 0.37, 0.05 + (i % 4) * 0.07, i % 3 === 0 ? 4 : 0, i % 3 === 0 ? 1 : 0, 0);
   });
   const cam = new THREE.PerspectiveCamera(44, w / h, 0.1, 400);
   cam.position.set(-4.5, 5, z0 - 13);
@@ -102,4 +104,45 @@ export async function stageThumb(w = 960, h = 540) {
   const url = cv.toDataURL("image/jpeg", 0.88);
   r.dispose();
   return url;
+}
+
+/** Development only: the new 3D club ducks (assets/show/duck.glb) side by side, each in a different animation.
+ *  (await import("/src/client/sports/redlight/preview.ts")).previewShow() then .frame(spin) */
+export async function previewShow(chars = ["fayzah", "tima", "ali", "ahmad", "rawan", "hora"]) {
+  const { makeShowDuck } = await import("../show/character");
+  const cv = document.createElement("canvas");
+  cv.style.cssText = "position:fixed;inset:0;width:100vw;height:100vh;z-index:99999";
+  document.body.appendChild(cv);
+  const r = new THREE.WebGLRenderer({ canvas: cv, antialias: true, preserveDrawingBuffer: true });
+  r.setPixelRatio(Math.min(2, devicePixelRatio));
+  r.setSize(innerWidth, innerHeight, false);
+  r.outputColorSpace = THREE.SRGBColorSpace;
+  r.toneMapping = THREE.ACESFilmicToneMapping;
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x9fd8ff);
+  scene.add(new THREE.HemisphereLight(0xe8f6ff, 0xd8a868, 1.25));
+  const sun = new THREE.DirectionalLight(0xfff0d8, 2.0);
+  sun.position.set(-3, 8, 6);
+  scene.add(sun);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.MeshLambertMaterial({ color: 0xf0c98a }));
+  floor.rotation.x = -Math.PI / 2;
+  scene.add(floor);
+  const cam = new THREE.PerspectiveCamera(32, innerWidth / innerHeight, 0.1, 100);
+  cam.position.set(0, 1.6, 9);
+  cam.lookAt(0, 0.95, 0);
+  const states = ["idle", "run", "push", "grab", "idle", "win"] as const;
+  const ducks = await Promise.all(chars.map((c, i) => makeShowDuck(c, 101 + i * 37)));
+  ducks.forEach((d, i) => {
+    d.root.position.set((i - (chars.length - 1) / 2) * 1.35, 0, 0);
+    scene.add(d.root);
+    d.setState(states[i % states.length], 5);
+  });
+  const frame = (spin: number, t = 0.3) => {
+    ducks.forEach((d) => {
+      d.root.rotation.y = spin;
+      d.update(t);
+    });
+    r.render(scene, cam);
+  };
+  return { frame, ducks, cam, close: () => cv.remove() };
 }

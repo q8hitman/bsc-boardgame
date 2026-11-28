@@ -6,7 +6,7 @@ import { buildArena } from "./redlight/arena3d";
 import { RedlightAudio } from "./redlight/audio";
 import { ShowControls } from "./redlight/controls";
 import { makeDoll } from "./redlight/doll3d";
-import { type Duck3D, makeDuck } from "./redlight/duck3d";
+import { type ClubDuck, makeClubDuck } from "./show/character";
 import "./redlight/redlight.css";
 import type { SportView, SportViewOpts } from "./view";
 
@@ -76,7 +76,7 @@ export function createRedlightView(root: HTMLElement, opts: SportViewOpts): Spor
       renderer = null;
     }
   }
-  const ducks = new Map<string, Duck3D>();
+  const ducks = new Map<string, ClubDuck>();
   const labels = new Map<string, THREE.Sprite>();
   let rosterKey = "";
   function syncRoster() {
@@ -92,7 +92,7 @@ export function createRedlightView(root: HTMLElement, opts: SportViewOpts): Spor
     for (const l of labels.values()) scene.remove(l);
     labels.clear();
     for (const r of st.runners) {
-      const d = makeDuck(r.num, r.char);
+      const d = makeClubDuck(r.num, r.char);
       d.root.position.set(r.x, 0, r.z);
       scene.add(d.root);
       ducks.set(r.id, d);
@@ -303,10 +303,10 @@ export function createRedlightView(root: HTMLElement, opts: SportViewOpts): Spor
       const speed = Math.hypot(p.x - prev.x, p.z - prev.z) / Math.max(dt, 1e-3);
       d.root.position.set(p.x, 0, p.z);
       d.root.rotation.y = p.face;
-      if (st.done[r.id] && !(p.flags & 1)) d.celebrate(clock + r.num);
+      if (st.done[r.id] && !(p.flags & 1)) d.celebrate(clock + r.num, dt);
       else d.pose(clock, dt, Math.min(8, speed), p.flags, p.y);
       const l = labels.get(r.id);
-      if (l) l.position.set(p.x, 2.35 + p.y, p.z);
+      if (l) l.position.set(p.x, 2.25 + p.y, p.z);
     }
     // particles
     for (let i = parts.length - 1; i >= 0; i--) {
