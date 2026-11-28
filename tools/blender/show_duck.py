@@ -207,10 +207,14 @@ def join(name, objs):
 
 
 # ---------------------------------------------------------------- proportions (metres)
-HEAD_Z = 1.36
-HEAD_R = 0.33
-SHOULDER = (0.235, 0.0, 1.03)
-HIP = (0.105, 0.0, 0.6)
+# from the user's reference sheet: a cartoon duck with a round head on a short neck, a wide flat bill with a smile,
+# big eyes under confident brows, feather tufts; an open tracksuit jacket over a white tee, white stripes down the
+# arms and legs, yellow four-fingered hands, a little tail, white sneakers
+HEAD_Z = 1.42
+HEAD_R = 0.29
+SHOULDER = (0.25, 0.0, 1.03)
+HIP = (0.11, 0.0, 0.6)
+rad = math.radians
 
 parts = {}  # bone name -> list of objects (rigid)
 
@@ -220,42 +224,69 @@ def add(bone, ob):
     return ob
 
 
-# ---- head: a big round head, slightly taller than wide, the cheeks a touch fuller
-head = add("head", sphere("head_ball", M_SKIN, HEAD_R, (0, 0, HEAD_Z), (1.0, 0.96, 1.04), seg=36, rings=24))
-# the bill: long, wide, a little upturned, with a lower beak under it (the mouth line between)
-add("head", sphere("bill_top", M_BILL, 1, (0, -0.37, HEAD_Z - 0.1), (0.17, 0.25, 0.07), rot=(math.radians(-8), 0, 0), seg=28, rings=14))
-add("head", sphere("bill_low", M_BILL, 1, (0, -0.33, HEAD_Z - 0.165), (0.13, 0.19, 0.05), rot=(math.radians(6), 0, 0), seg=24, rings=12))
-# big oval eyes close together, looking forward; pupils low and inside; a highlight
+# ---- head: round, the lower face fuller (cheeks), on a short neck
+add("head", sphere("head_ball", M_SKIN, HEAD_R, (0, 0, HEAD_Z), (1.0, 0.95, 1.0), seg=36, rings=24))
 for sd in (-1, 1):
-    add("head", sphere(f"eye_{sd}", M_EYE, 1, (sd * 0.105, -0.262, HEAD_Z + 0.08), (0.1, 0.06, 0.15), rot=(0, 0, sd * math.radians(-16)), seg=24, rings=16))
-    add("head", sphere(f"pupil_{sd}", M_PUPIL, 1, (sd * 0.093, -0.315, HEAD_Z + 0.055), (0.05, 0.022, 0.08), rot=(0, 0, sd * math.radians(-16)), seg=18, rings=12))
-    add("head", sphere(f"shine_{sd}", M_EYE, 1, (sd * 0.078, -0.334, HEAD_Z + 0.09), (0.017, 0.01, 0.022), seg=10, rings=8))
-
-# ---- body: the tracksuit jacket (a soft barrel), a collar, the zip, trousers
-add("chest", lathe("jacket", M_SUIT, [(0.0, 0.0), (0.2, 0.0), (0.245, 0.04), (0.255, 0.16), (0.245, 0.3), (0.2, 0.42), (0.12, 0.47), (0.0, 0.48)], loc=(0, 0, 0.6), scale=(1, 0.8, 1)))
-add("chest", torus("collar", M_TRIM, 0.11, 0.035, (0, 0.0, 1.07), scale=(1.05, 0.9, 1)))
-add("chest", tube("zip", M_TRIM, (0, -0.205, 0.66), (0, -0.2, 1.02), 0.012, 0.012, seg=8))
+    add("head", sphere(f"cheek_{sd}", M_SKIN, 1, (sd * 0.11, -0.1, HEAD_Z - 0.1), (0.15, 0.16, 0.13), seg=24, rings=16))
+    # feather tufts behind the cheeks
+    for k in range(2):
+        add("head", sphere(f"cheekfeather_{sd}_{k}", M_SKIN, 1, (sd * (0.25 + 0.03 * k), 0.08 + 0.05 * k, HEAD_Z - 0.13 - 0.05 * k), (0.035, 0.03, 0.08), rot=(rad(-30), 0, sd * rad(-55 - 15 * k)), seg=10, rings=8))
+add("head", tube("neck", M_SKIN, (0, 0, 1.06), (0, 0, 1.22), 0.095, 0.095, seg=16))
+# the bill: wide and flat with rounded ends, the lower beak under it so the mouth line smiles, two nostrils
+add("head", sphere("bill_top", M_BILL, 1, (0, -0.3, HEAD_Z - 0.1), (0.2, 0.19, 0.06), rot=(rad(-6), 0, 0), seg=30, rings=14))
+add("head", sphere("bill_low", M_BILL, 1, (0, -0.265, HEAD_Z - 0.155), (0.165, 0.15, 0.045), rot=(rad(10), 0, 0), seg=26, rings=12))
 for sd in (-1, 1):
-    # a white stripe down each side of the jacket
-    add("chest", tube(f"stripe_{sd}", M_TRIM, (sd * 0.252, 0.0, 0.64), (sd * 0.235, 0.0, 0.98), 0.018, 0.018, seg=8))
-add("hips", lathe("trousers_top", M_SUIT, [(0.0, 0.0), (0.18, 0.0), (0.225, 0.05), (0.235, 0.14), (0.0, 0.14)], loc=(0, 0, 0.5), scale=(1, 0.8, 1)))
+    add("head", sphere(f"nostril_{sd}", M_PUPIL, 1, (sd * 0.045, -0.43, HEAD_Z - 0.075), (0.016, 0.01, 0.008), seg=8, rings=6))
+    # smile corners (darker orange dimples)
+    add("head", sphere(f"smile_{sd}", M_SOLE, 1, (sd * 0.17, -0.25, HEAD_Z - 0.13), (0.02, 0.02, 0.012), seg=8, rings=6))
+# big eyes, the pupils looking straight on, a shine; dark brows angled down to the middle (a confident look)
+for sd in (-1, 1):
+    add("head", sphere(f"eye_{sd}", M_EYE, 1, (sd * 0.098, -0.235, HEAD_Z + 0.05), (0.085, 0.055, 0.11), rot=(0, 0, sd * rad(-10)), seg=24, rings=16))
+    add("head", sphere(f"pupil_{sd}", M_PUPIL, 1, (sd * 0.092, -0.283, HEAD_Z + 0.04), (0.046, 0.02, 0.062), rot=(0, 0, sd * rad(-10)), seg=18, rings=12))
+    add("head", sphere(f"shine_{sd}", M_EYE, 1, (sd * 0.078, -0.3, HEAD_Z + 0.07), (0.014, 0.008, 0.018), seg=10, rings=8))
+    add("head", tube(f"brow_{sd}", M_PUPIL, (sd * 0.04, -0.255, HEAD_Z + 0.155), (sd * 0.16, -0.215, HEAD_Z + 0.19), 0.017, 0.013, seg=8))
 
-# ---- arms: sleeves (upper, lower), a white cuff, a yellow mitten hand with a thumb
+# ---- body: an open jacket (teal) over a white tee, a stand-up collar, a pocket, the hem; the trousers' top
+add("chest", lathe("jacket", M_SUIT, [(0.0, 0.0), (0.215, 0.0), (0.245, 0.04), (0.255, 0.18), (0.265, 0.32), (0.245, 0.42), (0.15, 0.47), (0.0, 0.48)], loc=(0, 0, 0.6), scale=(1, 0.78, 1)))
+add("chest", sphere("tee", M_TRIM, 1, (0, -0.165, 0.86), (0.12, 0.06, 0.21), seg=20, rings=14))
+for sd in (-1, 1):
+    # the open jacket's front edges framing the tee
+    add("chest", tube(f"lapel_{sd}", M_SUIT, (sd * 0.125, -0.18, 0.63), (sd * 0.11, -0.16, 1.04), 0.026, 0.026, seg=10))
+add("chest", torus("collar", M_SUIT, 0.12, 0.038, (0, 0.01, 1.07), scale=(1.05, 0.92, 1)))
+add("chest", torus("tee_neck", M_TRIM, 0.095, 0.018, (0, -0.005, 1.06), scale=(1.0, 0.9, 1)))
+add("chest", sphere("pocket", M_SUIT, 1, (0.16, -0.18, 0.95), (0.055, 0.014, 0.04), seg=12, rings=8))
+add("chest", torus("hem", M_SUIT, 0.218, 0.028, (0, 0, 0.62), scale=(1, 0.78, 1)))
+add("hips", lathe("trousers_top", M_SUIT, [(0.0, 0.0), (0.19, 0.0), (0.23, 0.05), (0.24, 0.14), (0.0, 0.14)], loc=(0, 0, 0.5), scale=(1, 0.8, 1)))
+# a little duck tail poking out at the back
+add("hips", sphere("tail", M_SKIN, 1, (0, 0.23, 0.6), (0.07, 0.11, 0.05), rot=(rad(-35), 0, 0), seg=14, rings=10))
+
+# ---- arms: sleeves with a white stripe down the outside, a cuff, a four-fingered yellow hand
 for sd, s in ((-1, "R"), (1, "L")):
     sx = sd * SHOULDER[0]
-    add(f"upper_arm.{s}", tube(f"sleeve_up_{s}", M_SUIT, (sx, 0, 1.03), (sx + sd * 0.07, 0.0, 0.8), 0.072, 0.064))
-    add(f"lower_arm.{s}", tube(f"sleeve_low_{s}", M_SUIT, (sx + sd * 0.07, 0.0, 0.8), (sx + sd * 0.1, -0.02, 0.6), 0.063, 0.058))
-    add(f"lower_arm.{s}", torus(f"cuff_{s}", M_TRIM, 0.058, 0.016, (sx + sd * 0.1, -0.02, 0.6), rot=(0, sd * math.radians(-8), 0)))
-    add(f"lower_arm.{s}", sphere(f"hand_{s}", M_SKIN, 1, (sx + sd * 0.11, -0.03, 0.535), (0.068, 0.058, 0.08), seg=18, rings=12))
-    add(f"lower_arm.{s}", sphere(f"thumb_{s}", M_SKIN, 1, (sx + sd * 0.085, -0.075, 0.56), (0.026, 0.026, 0.04), rot=(math.radians(20), 0, 0), seg=12, rings=8))
+    up0, up1 = (sx, 0, 1.03), (sx + sd * 0.07, 0.0, 0.8)
+    lo1 = (sx + sd * 0.1, -0.02, 0.6)
+    add(f"upper_arm.{s}", tube(f"sleeve_up_{s}", M_SUIT, up0, up1, 0.078, 0.068))
+    add(f"upper_arm.{s}", tube(f"stripe_up_{s}", M_TRIM, (up0[0] + sd * 0.07, 0, 1.0), (up1[0] + sd * 0.062, 0, 0.8), 0.016, 0.016, seg=8))
+    add(f"lower_arm.{s}", tube(f"sleeve_low_{s}", M_SUIT, up1, lo1, 0.067, 0.062))
+    add(f"lower_arm.{s}", tube(f"stripe_low_{s}", M_TRIM, (up1[0] + sd * 0.062, 0, 0.8), (lo1[0] + sd * 0.058, -0.02, 0.62), 0.015, 0.015, seg=8))
+    add(f"lower_arm.{s}", torus(f"cuff_{s}", M_SUIT, 0.062, 0.02, lo1, rot=(0, sd * rad(-8), 0)))
+    hx, hz = lo1[0] + sd * 0.01, 0.54
+    add(f"lower_arm.{s}", sphere(f"palm_{s}", M_SKIN, 1, (hx, -0.025, hz), (0.058, 0.042, 0.06), seg=16, rings=12))
+    for k, dx in enumerate((-0.03, 0.0, 0.03)):
+        add(f"lower_arm.{s}", tube(f"finger_{s}_{k}", M_SKIN, (hx + dx, -0.025, hz - 0.03), (hx + dx * 1.3, -0.035, hz - 0.1), 0.016, 0.014, seg=8))
+    add(f"lower_arm.{s}", tube(f"thumb_{s}", M_SKIN, (hx - sd * 0.02, -0.05, hz), (hx - sd * 0.035, -0.08, hz - 0.05), 0.017, 0.015, seg=8))
 
-# ---- legs: trousers (thigh, shin), white slip-on shoes with a dark sole
+# ---- legs: straight trousers with a white stripe down the outside, cuffs, chunky white sneakers
+M_SOLE2 = mat("sole2", srgb("#d6d6e0"))
 for sd, s in ((-1, "R"), (1, "L")):
     hx = sd * HIP[0]
-    add(f"thigh.{s}", tube(f"thigh_{s}", M_SUIT, (hx, 0, 0.58), (hx, 0, 0.33), 0.088, 0.078))
-    add(f"shin.{s}", tube(f"shin_{s}", M_SUIT, (hx, 0, 0.33), (hx, 0, 0.11), 0.077, 0.07))
-    add(f"shin.{s}", sphere(f"shoe_{s}", M_SHOE, 1, (hx, -0.045, 0.065), (0.085, 0.15, 0.065), seg=20, rings=12))
-    add(f"shin.{s}", sphere(f"sole_{s}", M_SOLE, 1, (hx, -0.045, 0.025), (0.088, 0.152, 0.028), seg=20, rings=8))
+    add(f"thigh.{s}", tube(f"thigh_{s}", M_SUIT, (hx, 0, 0.58), (hx, 0, 0.33), 0.095, 0.088))
+    add(f"thigh.{s}", tube(f"stripe_th_{s}", M_TRIM, (hx + sd * 0.09, 0, 0.56), (hx + sd * 0.084, 0, 0.34), 0.016, 0.016, seg=8))
+    add(f"shin.{s}", tube(f"shin_{s}", M_SUIT, (hx, 0, 0.33), (hx, 0, 0.13), 0.087, 0.084))
+    add(f"shin.{s}", tube(f"stripe_sh_{s}", M_TRIM, (hx + sd * 0.083, 0, 0.33), (hx + sd * 0.08, 0, 0.15), 0.016, 0.016, seg=8))
+    add(f"shin.{s}", torus(f"ankle_{s}", M_SUIT, 0.08, 0.022, (hx, 0, 0.13)))
+    add(f"shin.{s}", sphere(f"shoe_{s}", M_SHOE, 1, (hx, -0.05, 0.07), (0.092, 0.165, 0.07), seg=22, rings=12))
+    add(f"shin.{s}", sphere(f"sole_{s}", M_SOLE2, 1, (hx, -0.05, 0.028), (0.096, 0.17, 0.03), seg=22, rings=8))
 
 # ---------------------------------------------------------------- hair and accessories (one set per look, all on the head bone)
 HAIR = {}
@@ -313,6 +344,8 @@ cap = hair("cap", sphere("hair_cap_crown", M_ACC, HEAD_R * 1.07, (0, 0.02, HEAD_
 tuck_where(cap, lambda co: co.z > HEAD_Z + 0.2 - 0.25 * max(0.0, co.y), (0, 0.02, HEAD_Z + 0.06))
 hair("cap", sphere("hair_cap_brim", M_ACC, 1, (0, 0.33, HEAD_Z + 0.1), (0.17, 0.16, 0.02), rot=(math.radians(-12), 0, 0), seg=20, rings=8))
 hair("cap", sphere("hair_cap_button", M_ACC, 0.025, (0, 0.0, HEAD_Z + 0.37), seg=10, rings=6))
+for i, (x, rz) in enumerate(((-0.05, 0.45), (0.0, 0.0), (0.05, -0.45))):
+    hair("cap", sphere(f"hair_cap_tuft_{i}", M_HAIR, 1, (x, -0.2, HEAD_Z + 0.27), (0.035, 0.03, 0.09), rot=(rad(-35), rz, 0), seg=12, rings=10))
 
 # short tuft (أحمد): a little crest of feathers
 for i, (x, rz) in enumerate(((-0.06, 0.4), (0.0, 0.0), (0.06, -0.4))):
