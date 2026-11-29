@@ -6,7 +6,8 @@ import { buildArena } from "./redlight/arena3d";
 import { RedlightAudio } from "./redlight/audio";
 import { ShowControls } from "./redlight/controls";
 import { makeDoll } from "./redlight/doll3d";
-import { type ClubDuck, makeClubDuck } from "./show/character";
+import type { ClubDuck } from "./show/character";
+import { makeVoxelDuck } from "./show/voxduck";
 import "./redlight/redlight.css";
 import type { SportView, SportViewOpts } from "./view";
 
@@ -92,7 +93,7 @@ export function createRedlightView(root: HTMLElement, opts: SportViewOpts): Spor
     for (const l of labels.values()) scene.remove(l);
     labels.clear();
     for (const r of st.runners) {
-      const d = makeClubDuck(r.num, r.char);
+      const d = makeVoxelDuck(r.num, r.char);
       d.root.position.set(r.x, 0, r.z);
       scene.add(d.root);
       ducks.set(r.id, d);
@@ -306,7 +307,7 @@ export function createRedlightView(root: HTMLElement, opts: SportViewOpts): Spor
       if (st.done[r.id] && !(p.flags & 1)) d.celebrate(clock + r.num, dt);
       else d.pose(clock, dt, Math.min(8, speed), p.flags, p.y);
       const l = labels.get(r.id);
-      if (l) l.position.set(p.x, 2.25 + p.y, p.z);
+      if (l) l.position.set(p.x, 2.65 + p.y, p.z);
     }
     // particles
     for (let i = parts.length - 1; i >= 0; i--) {

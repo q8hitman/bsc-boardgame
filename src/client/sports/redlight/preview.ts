@@ -69,8 +69,7 @@ export async function stageThumb(w = 960, h = 540) {
   const chars = ["fayzah", "ali", "ahmad", "tima", "rawan", "shouq", "loujain", "bassam", "ruaa", "hora", "zainab", "amna", "hajar", "jenan", "maha", "samiyeh"];
   // a frozen crowd two-thirds down the field: some caught mid-stride, one being thrown out
   const z0 = RL_LEN - 12;
-  const { makeClubDuck, loadDuck } = await import("../show/character");
-  await loadDuck();
+  const { makeVoxelDuck: makeClubDuck } = await import("../show/voxduck");
   const ducks = chars.map((c, i) => {
     const d = makeClubDuck(17 + i * 29, c);
     const row = Math.floor(i / 6);
@@ -145,4 +144,43 @@ export async function previewShow(chars = ["fayzah", "tima", "ali", "ahmad", "ra
     r.render(scene, cam);
   };
   return { frame, ducks, cam, close: () => cv.remove() };
+}
+
+
+/** Development only: the voxel contestants (show/voxduck.ts) side by side.
+ *  (await import("/src/client/sports/redlight/preview.ts")).previewVox(["abdullah", ...], [rotations], flags) */
+export async function previewVox(chars: string[], rots: number[] = [], flags = 0, camAt: [number, number, number] = [0, 1.3, 9]) {
+  const { makeVoxelDuck } = await import("../show/voxduck");
+  document.querySelectorAll("canvas.pv").forEach((c) => c.remove());
+  const cv = document.createElement("canvas");
+  cv.className = "pv";
+  cv.style.cssText = "position:fixed;inset:0;width:100vw;height:100vh;z-index:99999";
+  document.body.appendChild(cv);
+  const r = new THREE.WebGLRenderer({ canvas: cv, antialias: true, preserveDrawingBuffer: true });
+  r.setPixelRatio(Math.min(2, devicePixelRatio));
+  r.setSize(innerWidth, innerHeight, false);
+  r.outputColorSpace = THREE.SRGBColorSpace;
+  r.toneMapping = THREE.ACESFilmicToneMapping;
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0xa6dcff);
+  scene.add(new THREE.HemisphereLight(0xeef8ff, 0xd8b07a, 1.4));
+  const sun = new THREE.DirectionalLight(0xfff2dc, 2.2);
+  sun.position.set(-4, 9, 7);
+  scene.add(sun);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.MeshLambertMaterial({ color: 0xf0c98a }));
+  floor.rotation.x = -Math.PI / 2;
+  scene.add(floor);
+  const cam = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.1, 100);
+  cam.position.set(...camAt);
+  cam.lookAt(0, 0.95, 0);
+  const ducks = chars.map((c, i) => {
+    const d = makeVoxelDuck(101 + i * 37, c);
+    d.root.position.set((i - (chars.length - 1) / 2) * 1.5, 0, 0);
+    d.root.rotation.y = rots[i] ?? 0;
+    d.pose(0.4, 0.016, flags & 1 ? 4.5 : 0, flags, 0);
+    scene.add(d.root);
+    return d;
+  });
+  r.render(scene, cam);
+  return { ducks, cam, shot: () => (r.render(scene, cam), cv.toDataURL("image/jpeg", 0.9)) };
 }
