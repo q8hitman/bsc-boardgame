@@ -7,7 +7,14 @@ import { RedlightAudio } from "./redlight/audio";
 import { ShowControls } from "./redlight/controls";
 import { makeDoll } from "./redlight/doll3d";
 import type { ClubDuck } from "./show/character";
+import { makeClubDuck } from "./show/character";
 import { makeVoxelDuck } from "./show/voxduck";
+
+/** the look: "pixel 3D" (the 3D scene drawn at a low resolution and scaled up with hard pixels, like pixel art)
+ *  by default; ?vox = the voxel ducks at full resolution (kept as the other option) */
+const VOXEL = new URLSearchParams(location.search).has("vox");
+/** pixel 3D: how many pixels tall the picture is drawn (then scaled up to the screen) */
+const PIXEL_ROWS = 260;
 import "./redlight/redlight.css";
 import type { SportView, SportViewOpts } from "./view";
 
@@ -67,7 +74,8 @@ export function createRedlightView(root: HTMLElement, opts: SportViewOpts): Spor
   doll.root.rotation.y = Math.PI; // its face looks back down the field
   if (cv) {
     try {
-      renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true, powerPreference: "high-performance" });
+      renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: VOXEL, powerPreference: "high-performance" });
+      if (!VOXEL) cv.style.imageRendering = "pixelated";
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 1.05;
@@ -93,7 +101,7 @@ export function createRedlightView(root: HTMLElement, opts: SportViewOpts): Spor
     for (const l of labels.values()) scene.remove(l);
     labels.clear();
     for (const r of st.runners) {
-      const d = makeVoxelDuck(r.num, r.char);
+      const d = VOXEL ? makeVoxelDuck(r.num, r.char) : makeClubDuck(r.num, r.char);
       d.root.position.set(r.x, 0, r.z);
       scene.add(d.root);
       ducks.set(r.id, d);
@@ -256,7 +264,7 @@ export function createRedlightView(root: HTMLElement, opts: SportViewOpts): Spor
     const r = wrap.getBoundingClientRect();
     const k = w ? r.width / w : 1;
     // the phone keeps its battery: DPR 1.5 at most there, 2 on the big screen
-    const dpr = Math.max(0.75, Math.min(screen ? 2 : 1.5, (window.devicePixelRatio || 1) * k));
+    const dpr = VOXEL ? Math.max(0.75, Math.min(screen ? 2 : 1.5, (window.devicePixelRatio || 1) * k)) : Math.min(1, (screen ? PIXEL_ROWS * 1.5 : PIXEL_ROWS) / Math.max(1, h));
     if (w === W && h === H && renderer.getPixelRatio() === dpr) return;
     W = Math.max(2, w);
     H = Math.max(2, h);

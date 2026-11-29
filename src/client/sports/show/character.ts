@@ -80,10 +80,13 @@ function numberTexture(num: number) {
   c.fillStyle = "#ffffff";
   c.textAlign = "center";
   c.textBaseline = "middle";
-  c.font = "900 60px Arial, sans-serif";
+  c.font = "900 70px Arial, sans-serif";
   c.fillText(String(num).padStart(3, "0"), 64, 68);
   const t = new THREE.CanvasTexture(cv);
   t.colorSpace = THREE.SRGBColorSpace;
+  // crisp in the pixel look (no blurry mipmaps)
+  t.generateMipmaps = false;
+  t.minFilter = t.magFilter = THREE.NearestFilter;
   return t;
 }
 
