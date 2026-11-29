@@ -1,4 +1,4 @@
-var Dp=Object.defineProperty;var Ip=(r,e,t)=>e in r?Dp(r,e,{enumerable:!0,configurable:!0,writable:!0,value:t}):r[e]=t;var G=(r,e,t)=>Ip(r,typeof e!="symbol"?e+"":e,t);import{at as yp,aq as wa,a0 as wr,au as Oc,_ as Nc,av as Fh,aw as wp,ax as Tp,ay as Ta,d as Lh,az as Ap,aA as Rp}from"./index-DfCHHU-7.js";import{setAuthArea as vp,refreshAccount as Vh,setSaver as Pp,NAME_MAX as kh}from"./sheet-DY7vfIwB.js";const Sp=()=>{};var Fc={};/**
+var Dp=Object.defineProperty;var Ip=(r,e,t)=>e in r?Dp(r,e,{enumerable:!0,configurable:!0,writable:!0,value:t}):r[e]=t;var G=(r,e,t)=>Ip(r,typeof e!="symbol"?e+"":e,t);import{at as yp,aq as wa,a0 as wr,au as Oc,_ as Nc,av as Fh,aw as wp,ax as Tp,ay as Ta,d as Lh,az as Ap,aA as Rp}from"./index-CJc49FLm.js";import{setAuthArea as vp,refreshAccount as Vh,setSaver as Pp,NAME_MAX as kh}from"./sheet-CqB10Ud-.js";const Sp=()=>{};var Fc={};/**
  * @license
  * Copyright 2017 Google LLC
  *
