@@ -8,11 +8,14 @@ import { ShowControls } from "./redlight/controls";
 import { makeDoll } from "./redlight/doll3d";
 import type { ClubDuck } from "./show/character";
 import { makeClubDuck } from "./show/character";
+import { makeSpriteDuck } from "./show/spriteduck";
 import { makeVoxelDuck } from "./show/voxduck";
 
-/** the look: "pixel 3D" (the 3D scene drawn at a low resolution and scaled up with hard pixels, like pixel art)
- *  by default; ?vox = the voxel ducks at full resolution (kept as the other option) */
-const VOXEL = new URLSearchParams(location.search).has("vox");
+/** the look: HD-2D by default (the club's pixel-art ducks standing in the 3D world, drawn a little low-res with
+ *  hard pixels); ?px = the 3D ducks in the low-res pixel look; ?vox = the voxel ducks (kept as other options) */
+const Q = new URLSearchParams(location.search);
+const VOXEL = Q.has("vox");
+const PIX3D = Q.has("px");
 /** pixel 3D: how many pixels tall the picture is drawn (then scaled up to the screen) */
 const PIXEL_ROWS = 260;
 import "./redlight/redlight.css";
@@ -101,7 +104,7 @@ export function createRedlightView(root: HTMLElement, opts: SportViewOpts): Spor
     for (const l of labels.values()) scene.remove(l);
     labels.clear();
     for (const r of st.runners) {
-      const d = VOXEL ? makeVoxelDuck(r.num, r.char) : makeClubDuck(r.num, r.char);
+      const d = VOXEL ? makeVoxelDuck(r.num, r.char) : PIX3D ? makeClubDuck(r.num, r.char) : makeSpriteDuck(r.num, r.char);
       d.root.position.set(r.x, 0, r.z);
       scene.add(d.root);
       ducks.set(r.id, d);
@@ -189,7 +192,7 @@ export function createRedlightView(root: HTMLElement, opts: SportViewOpts): Spor
   let trauma = 0;
   /** the player's own camera, like Roblox: it orbits your duck. yaw: which way round (PI = behind, looking down the
    *  field), pitch: how far above (radians), dist: how far. A swipe on the screen turns it; the wheel zooms. */
-  const orbit = { yaw: Math.PI, pitch: 0.3, dist: 5.2 };
+  const orbit = { yaw: Math.PI, pitch: 0.28, dist: 6.2 };
   const orbitAt = new THREE.Vector3(0, 1.5, 0);
   let orbitReady = false;
   /** where "forward" is for the stick: the camera's view on the ground */
@@ -264,7 +267,7 @@ export function createRedlightView(root: HTMLElement, opts: SportViewOpts): Spor
     const r = wrap.getBoundingClientRect();
     const k = w ? r.width / w : 1;
     // the phone keeps its battery: DPR 1.5 at most there, 2 on the big screen
-    const dpr = VOXEL ? Math.max(0.75, Math.min(screen ? 2 : 1.5, (window.devicePixelRatio || 1) * k)) : Math.min(1, (screen ? PIXEL_ROWS * 1.5 : PIXEL_ROWS) / Math.max(1, h));
+    const dpr = VOXEL ? Math.max(0.75, Math.min(screen ? 2 : 1.5, (window.devicePixelRatio || 1) * k)) : Math.min(1, (PIX3D ? PIXEL_ROWS : 420) * (screen ? 1.5 : 1) / Math.max(1, h));
     if (w === W && h === H && renderer.getPixelRatio() === dpr) return;
     W = Math.max(2, w);
     H = Math.max(2, h);
