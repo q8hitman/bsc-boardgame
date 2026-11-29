@@ -41,7 +41,7 @@ export function previewDucks(chars = ["fayzah", "ali", "ahmad", "tima", "rawan",
     last = now;
     t += dt;
     ducks.forEach((d, i) => {
-      d.root.rotation.y = spin;
+      if (!Number.isNaN(spin)) d.root.rotation.y = spin;
       d.pose(t, dt, flagsFor[i % flagsFor.length] & 1 ? 5 : 0, flagsFor[i % flagsFor.length], 0);
     });
     r.render(scene, cam);
@@ -139,7 +139,7 @@ export async function previewShow(chars = ["fayzah", "tima", "ali", "ahmad", "ra
   });
   const frame = (spin: number, t = 0.3) => {
     ducks.forEach((d) => {
-      d.root.rotation.y = spin;
+      if (!Number.isNaN(spin)) d.root.rotation.y = spin;
       d.update(t);
     });
     r.render(scene, cam);

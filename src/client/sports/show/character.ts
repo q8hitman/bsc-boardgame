@@ -147,7 +147,7 @@ export async function makeShowDuck(char: string, num: number): Promise<ShowDuck>
   if (chest) {
     const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.3), numMat);
     // chest bone space: y runs up the spine; the back is +z in three after the glTF turn (front is -Y in Blender)
-    plate.position.set(0, 0.16, -0.205);
+    plate.position.set(0, 0.14, -0.25);
     plate.rotation.y = Math.PI;
     chest.add(plate);
   }
