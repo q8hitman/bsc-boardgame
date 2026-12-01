@@ -505,7 +505,7 @@ export function createRedlightView(root: HTMLElement, opts: SportViewOpts): Spor
         audio.turn();
         if (st.game === "mingle") navigator.vibrate?.(120);
       } else if (st.stage === "play" && st.light === "red" && !inHall()) navigator.vibrate?.(60);
-      else if (st.stage === "over") audio.end(Object.keys(st.done).length > 0);
+      else if (st.stage === "over") audio.end(inHall() ? st.runners.some((r) => !st!.out[r.id]) : Object.keys(st.done).length > 0);
       if (st.light !== "green") audio.hush();
     }
   }

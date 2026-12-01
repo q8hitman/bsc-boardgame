@@ -83,7 +83,9 @@ async function main() {
   await new Promise<void>((done) => {
     const t = setInterval(() => {
       const ph = host.st?.phase;
-      if (ph === "final" || ph === "end" || Date.now() - start > 120000) {
+      // the red light is over when the show moves on to the next game (or ends)
+      const stage = host.st?.redlight?.stage;
+      if (stage === "between" || ph === "final" || ph === "end" || Date.now() - start > 120000) {
         clearInterval(t);
         done();
       }

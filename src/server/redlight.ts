@@ -2,7 +2,7 @@ import { CLUB, isClubChar } from "../shared/football/club";
 import type { FbInput } from "../shared/football/types";
 import type { PoolShot } from "../shared/pool/types";
 import {
-  HALL_DISC, HALL_ROOM_R, HALL_ROOMS, HALL_WALL, HALL_X, hallRoom, MG_CALL, MG_LOCK, MG_ROUNDS, MG_SPIN, MG_TURN,
+  RING_R0, HALL_DISC, HALL_ROOM_R, HALL_ROOMS, HALL_WALL, HALL_X, hallRoom, MG_CALL, MG_LOCK, MG_ROUNDS, MG_SPIN, MG_TURN,
   RING_SECONDS, ringRadius, RL_FIELD, RL_GRACE_MS, RL_HALF_W, RL_LEN, RL_LIGHT_CODE, RL_MEMES, RL_MOVING, RL_POT_EACH,
   RL_SECONDS, RL_TURN_MS, SHOW_NAMES, type RlFrame, type RlLight, type RlRunner, type RlState, type ShowGame,
 } from "../shared/redlight";
@@ -188,7 +188,7 @@ export class RedlightGame implements GameRunner {
   /** the doll sings with its back turned, for a length nobody can count on (short, normal or long; no long ones
    *  near the end); now and then the song stops but the doll does not turn (a fake) */
   private green() {
-    if (this.over) return;
+    if (this.over || (this.rl.game && this.rl.game !== "redlight")) return;
     const leftMs = Math.max(0, this.rl.endsAt - this.now()) * this.speed;
     const roll = Math.random();
     let ms = roll < 0.25 ? rand(1600, 2400) : roll < 0.8 ? rand(2400, 4200) : rand(4200, 6500);
@@ -198,18 +198,18 @@ export class RedlightGame implements GameRunner {
   }
   /** the song cuts off, everybody freezes... and the doll keeps its back turned: the song goes on */
   private fake() {
-    if (this.over) return;
+    if (this.over || (this.rl.game && this.rl.game !== "redlight")) return;
     const ms = rand(700, 1100);
     this.setLight("turning", ms, true);
     this.later(ms, () => this.green());
   }
   private turning() {
-    if (this.over) return;
+    if (this.over || (this.rl.game && this.rl.game !== "redlight")) return;
     this.setLight("turning", RL_TURN_MS);
     this.later(RL_TURN_MS, () => this.red());
   }
   private red() {
-    if (this.over) return;
+    if (this.over || (this.rl.game && this.rl.game !== "redlight")) return;
     // a quick look now and then (straight back to singing), otherwise a long stare
     const ms = Math.random() < 0.12 ? 800 : rand(1700, 3100);
     this.setLight("red", ms);
@@ -253,8 +253,11 @@ export class RedlightGame implements GameRunner {
         inp = !got || now - got.at > STALE_INPUT_MS ? NO_INPUT : got.inp;
       }
       // across the line: safe, and no more shoving the ducks still arriving
-      return rl.done[id] ? { ...inp, push: false, grab: false } : inp;
+      if (rl.done[id]) inp = { ...inp, push: false, grab: false };
+      lastIn.set(id, inp);
+      return inp;
     };
+    const lastIn = new Map<string, ShowInput>();
     const watching = playing && rl.light === "red" && sinceTurn > RL_GRACE_MS;
     const pushers: string[] = [];
     stepBodies(this.bodies, input, dt, (b) => this.boundsFor(b), (e) => {
@@ -279,7 +282,11 @@ export class RedlightGame implements GameRunner {
         rl.done[id] = now;
         changed = true;
       }
-      if (watching && !rl.done[id] && motionOf(b) > RL_MOVING) {
+      // moving = trying to move (stick or buttons held), or flying from a shove, or being dragged. A duck that
+      // stands still and only gets bumped by someone running into it is not caught.
+      const li = lastIn.get(id);
+      const still = !!li && !li.x && !li.z && !li.push && !li.grab && !li.jump && b.stun <= 0 && !b.grabbedBy;
+      if (watching && !rl.done[id] && !still && motionOf(b) > RL_MOVING) {
         this.knockOut(b, "moved");
         changed = true;
       }
@@ -368,6 +375,10 @@ export class RedlightGame implements GameRunner {
 
   private knockOut(b: Body, why: "moved" | "time" | "room" | "ring") {
     const rl = this.rl;
+    // in the later games: the later you went out, the higher you stand on the podium
+    const step = rl.step ?? 1;
+    const r0 = this.runners.get(b.id);
+    if (step > 1 && r0?.pid && this.s.sport) this.s.sport.total[r0.pid] = RL_LEN + (step - 1) * 100 + this.alive().length;
     rl.out[b.id] = { at: this.now(), x: r2(b.x), meme: Math.floor(Math.random() * RL_MEMES.length), why };
     rl.pot += RL_POT_EACH;
     // whoever held it lets go; it leaves the field
@@ -403,7 +414,7 @@ export class RedlightGame implements GameRunner {
       if (!r?.pid) continue;
       // in the later games: everyone still in is ahead of everyone who went out earlier
       if (step > 1) {
-        if (!rl.out[b.id]) sp.total[r.pid] = RL_LEN + step * 100;
+        if (!rl.out[b.id]) sp.total[r.pid] = RL_LEN + step * 100 + 50;
         continue;
       }
       sp.total[r.pid] = Math.max(0, Math.round(rl.done[b.id] ? RL_LEN : Math.min(RL_LEN, b.z)));
@@ -447,12 +458,16 @@ export class RedlightGame implements GameRunner {
 
   /** the survivors' moment: who made it, the pot, what comes next (the loop keeps running, nobody moves) */
   private between(next: ShowGame) {
+    // the red light's song / turn / stare chain (and any round timers) stop here
+    this.timers.forEach(clearTimeout);
+    this.timers = [];
     const rl = this.rl;
     const now = this.now();
     // whoever did not finish the game is out now (red light: the ones still on the field)
     if (rl.game === "redlight" || !rl.game) for (const b of this.bodies) if (!rl.out[b.id] && !rl.done[b.id]) this.knockOut(b, "time");
     rl.stage = "between";
     rl.between = { next, until: now + BETWEEN_MS / this.speed };
+    this.h.setPhase("intro", BETWEEN_MS / this.speed);
     rl.mingle = undefined;
     rl.ring = undefined;
     this.updateTotals();
@@ -468,7 +483,7 @@ export class RedlightGame implements GameRunner {
     const alive = this.alive();
     alive.forEach((b, i) => {
       const a = (i / alive.length) * Math.PI * 2;
-      Object.assign(b, { x: HALL_X + Math.sin(a) * radius, z: Math.cos(a) * radius, y: 0, vx: 0, vz: 0, vy: 0, stun: 0, grabbing: undefined, grabbedBy: undefined, grabLeft: 0 });
+      Object.assign(b, { x: HALL_X + Math.sin(a) * radius, z: Math.cos(a) * radius, y: 0, vx: 0, vz: 0, vy: 0, stun: 0, grabbing: undefined, grabbedBy: undefined, grabLeft: 0, pushCd: 0, pushT: 9, grabCd: 0, jumpHeld: false });
       b.face = a + Math.PI;
       b.frozen = false;
     });
@@ -598,6 +613,7 @@ export class RedlightGame implements GameRunner {
     const rl = this.rl;
     const mg = rl.mingle;
     let changed = false;
+    const falling: { b: Body; d: number }[] = [];
     for (const b of this.bodies) {
       if (b.frozen) continue;
       let dx = b.x - HALL_X;
@@ -612,7 +628,7 @@ export class RedlightGame implements GameRunner {
       }
       let d = Math.hypot(dx, dz);
       // while the doors are shut nobody leaves the floor (a gentle walk back after a round)
-      const lim = rl.game === "mingle" && mg?.phase !== "call" && !rl.done[b.id] ? HALL_DISC : HALL_WALL - 0.4;
+      const lim = rl.game === "ring" ? (rl.ring ? HALL_WALL - 0.4 : RING_R0 - 0.5) : rl.game === "mingle" && mg?.phase !== "call" && !rl.done[b.id] ? HALL_DISC : HALL_WALL - 0.4;
       if (d > lim) {
         const back = Math.min(d - lim, rl.game === "mingle" && mg?.phase === "spin" ? 7 * dt : d);
         const k = (d - back) / d;
@@ -622,11 +638,13 @@ export class RedlightGame implements GameRunner {
       }
       b.x = HALL_X + dx;
       b.z = dz;
-      // off the ring (and not in the air) = out
-      if (rl.game === "ring" && rl.stage === "play" && rl.ring && b.y < 0.05 && d > ringRadius(rl.ring, now) + 0.25) {
-        this.knockOut(b, "ring");
-        changed = true;
-      }
+      // off the ring (and not in the air) = out (decided below, all together)
+      if (rl.game === "ring" && rl.stage === "play" && rl.ring && b.y < 0.05 && d > ringRadius(rl.ring, now) + 0.25) falling.push({ b, d });
+    }
+    if (falling.length) {
+      if (falling.length >= this.alive().length) falling.sort((p, q) => p.d - q.d).shift();
+      for (const f of falling) this.knockOut(f.b, "ring");
+      changed = true;
     }
     if (++this.tickN % 2 === 0) this.sendFrame();
     if (changed) {
@@ -656,9 +674,10 @@ export class RedlightGame implements GameRunner {
     if ((now - rl.lightAt) * this.speed < br.react) return NO_INPUT;
     // how many are in (or heading for) each open room
     const count = new Map<number, number>();
-    for (const [id, o] of this.brains) if (o.room >= 0 && !rl.out[id] && id !== me.id) count.set(o.room, (count.get(o.room) ?? 0) + 1);
+    const person = (id: string) => this.runners.get(id)?.pid !== undefined;
+    for (const [id, o] of this.brains) if (o.room >= 0 && !rl.out[id] && id !== me.id && !person(id)) count.set(o.room, (count.get(o.room) ?? 0) + 1);
     for (const o of this.alive()) {
-      if (this.brains.get(o.id)?.room !== -1 && this.runners.get(o.id)?.pid === undefined) continue;
+      if (!person(o.id) && this.brains.get(o.id)?.room !== -1) continue;
       const i = this.roomOf(o);
       if (i >= 0 && o !== me) count.set(i, (count.get(i) ?? 0) + 1);
     }
