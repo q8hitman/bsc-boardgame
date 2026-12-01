@@ -92,3 +92,9 @@
 .rl-root.personal .rl-me { top: calc(max(8px, env(safe-area-inset-top)) + 150px); inset-inline-end: auto; inset-inline-start: auto; left: 10px; right: auto; }
 
 .rl-root.gone { display: none; }
+/* the show: the number called in «الدوامة», the survivors between games */
+.rl-light.call span { background: #ffd23f; animation: none; }
+.rl-light span.big, .rl-light.call span.big { display: block; margin: 0 auto 6px; width: 96px; height: 96px; line-height: 92px; padding: 0; border-radius: 50%; font-size: 64px; background: #1b1440 !important; color: #ffd23f; animation: rl-pop .35s; }
+.rl-over .next { font-size: 16px; }
+.rl-over .alive { display: flex; flex-wrap: wrap; gap: 4px; justify-content: center; margin-top: 8px; max-width: 320px; }
+.rl-over .alive span { background: #1f8f7c; color: #fff; font-weight: 800; border-radius: 6px; padding: 1px 6px; font-size: 13px; }

@@ -1,8 +1,12 @@
 import * as THREE from "three";
 import type { FbFrame, FbInput } from "../../shared/football/types";
-import { RL_HALF_W, RL_LEN, RL_TURN_MS, type RlFrame, type RlState } from "../../shared/redlight";
+import {
+  HALL_ROOM_R, HALL_ROOMS, HALL_WALL, HALL_X, hallRoom, ringRadius, RL_HALF_W, RL_LEN, RL_TURN_MS, SHOW_NAMES, SHOW_ORDER,
+  type RlFrame, type RlState,
+} from "../../shared/redlight";
 import type { GameState } from "../../shared/types";
 import { buildArena } from "./redlight/arena3d";
+import { buildHall } from "./redlight/hall3d";
 import { RedlightAudio } from "./redlight/audio";
 import { ShowControls } from "./redlight/controls";
 import { makeDoll } from "./redlight/doll3d";
@@ -72,6 +76,9 @@ export function createRedlightView(root: HTMLElement, opts: SportViewOpts): Spor
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(screen ? 46 : 58, 1, 0.1, 400);
   let arena: ReturnType<typeof buildArena> | null = null;
+  let hall: ReturnType<typeof buildHall> | null = null;
+  /** in the hall (the later games of the show) rather than on the red light field */
+  const inHall = () => st?.game === "mingle" || st?.game === "ring";
   const doll = makeDoll();
   doll.root.position.set(0, 0, DOLL_Z);
   doll.root.rotation.y = Math.PI; // its face looks back down the field
@@ -83,6 +90,7 @@ export function createRedlightView(root: HTMLElement, opts: SportViewOpts): Spor
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 1.05;
       arena = buildArena(scene);
+      hall = buildHall(scene);
       scene.add(doll.root);
     } catch {
       renderer = null;
@@ -206,7 +214,7 @@ export function createRedlightView(root: HTMLElement, opts: SportViewOpts): Spor
     const mine = myRunner();
     const mp = mine ? pos.get(mine.id) : undefined;
     const outAt = mine ? st.out[mine.id]?.at : undefined;
-    if (st.stage === "intro" && now - st.lightAt < 2600) {
+    if (st.stage === "intro" && !inHall() && now - st.lightAt < 2600) {
       // the intro: a slow move from the doll's side back over the crowd
       const k = Math.min(1, (now - st.lightAt) / 2600);
       const e = k * k * (3 - 2 * k);
@@ -223,8 +231,17 @@ export function createRedlightView(root: HTMLElement, opts: SportViewOpts): Spor
         orbitAt.z + Math.cos(orbit.yaw) * cp * orbit.dist,
       );
       // never behind a wall or under the floor
-      c.x = Math.max(-RL_HALF_W - 2.4, Math.min(RL_HALF_W + 2.4, c.x));
-      c.z = Math.max(-8.4, Math.min(RL_LEN + 17.4, c.z));
+      if (inHall()) {
+        const hx = c.x - HALL_X;
+        const hd = Math.hypot(hx, c.z);
+        if (hd > HALL_WALL) {
+          c.x = HALL_X + (hx / hd) * HALL_WALL;
+          c.z = (c.z / hd) * HALL_WALL;
+        }
+      } else {
+        c.x = Math.max(-RL_HALF_W - 2.4, Math.min(RL_HALF_W + 2.4, c.x));
+        c.z = Math.max(-8.4, Math.min(RL_LEN + 17.4, c.z));
+      }
       c.y = Math.max(0.5, c.y);
       // from the intro (or the broadcast) glide in once, then stick to the duck
       const k2 = orbitReady ? 1 : 1 - Math.exp(-dt * 5);
@@ -240,10 +257,17 @@ export function createRedlightView(root: HTMLElement, opts: SportViewOpts): Spor
       return;
     } else {
       orbitReady = false;
-      // broadcast: high behind the pack, the doll in view
-      const z = Math.max(-2, Math.min(RL_LEN - 10, avgZ));
-      want = new THREE.Vector3(0, screen ? 15 : 13, z - (screen ? 15 : 12));
-      look = new THREE.Vector3(0, 2.2, z + (screen ? 15 : 14));
+      if (inHall()) {
+        // the hall from high up on one side, slowly circling
+        const a = now / 9000;
+        want = new THREE.Vector3(HALL_X + Math.sin(a) * 14, screen ? 24 : 21, Math.cos(a) * 14);
+        look = new THREE.Vector3(HALL_X, 0, 0);
+      } else {
+        // broadcast: high behind the pack, the doll in view
+        const z = Math.max(-2, Math.min(RL_LEN - 10, avgZ));
+        want = new THREE.Vector3(0, screen ? 15 : 13, z - (screen ? 15 : 12));
+        look = new THREE.Vector3(0, 2.2, z + (screen ? 15 : 14));
+      }
     }
     const k = 1 - Math.exp(-dt * 4);
     camPos.lerp(want, k);
@@ -299,7 +323,8 @@ export function createRedlightView(root: HTMLElement, opts: SportViewOpts): Spor
     // the doll: back turned while singing, turning, watching with red eyes
     const f = st.stage === "intro" ? 0 : st.stage === "over" ? 1 : st.light === "green" ? Math.max(0, 1 - (now - st.lightAt) / 320) : st.light === "turning" ? Math.min(1, (now - st.lightAt) / RL_TURN_MS) : 1;
     const ease = f * f * (3 - 2 * f);
-    doll.setFacing(ease, clock, st.stage === "play" && st.light === "red");
+    doll.root.visible = !inHall();
+    if (!inHall()) doll.setFacing(ease, clock, st.stage === "play" && st.light === "red");
     // ducks
     for (const r of st.runners) {
       const d = ducks.get(r.id);
@@ -348,6 +373,20 @@ export function createRedlightView(root: HTMLElement, opts: SportViewOpts): Spor
       }
     }
     arena?.tick(clock);
+    if (hall && inHall()) {
+      // how many ducks stand on each room's pad (for the counters over the doors)
+      const counts = Array(HALL_ROOMS).fill(0);
+      for (const r of st.runners) {
+        if (st.out[r.id]) continue;
+        const p = pos.get(r.id);
+        if (!p) continue;
+        for (let i = 0; i < HALL_ROOMS; i++) {
+          const c = hallRoom(i);
+          if (Math.hypot(p.x - c.x, p.z - c.z) <= HALL_ROOM_R) counts[i]++;
+        }
+      }
+      hall.tick(clock, dt, st, now, counts);
+    }
     aimCamera(pos, rawDt, now);
     renderer?.render(scene, camera);
   }
@@ -358,19 +397,41 @@ export function createRedlightView(root: HTMLElement, opts: SportViewOpts): Spor
     const now = serverNow();
     const total = st.runners.length;
     const left = total - Object.keys(st.out).length;
-    $(".rl-left").textContent = `باقي ${ar(left)} من ${ar(total)}`;
+    const game = st.game ?? "redlight";
+    const step = st.step ?? 1;
+    $(".rl-left").textContent = `${ar(step)}/${ar(SHOW_ORDER.length)} ${SHOW_NAMES[game]} · باقي ${ar(left)}`;
     $(".rl-pot").textContent = `🐷 ${ar(st.pot)}`;
-    const sec = st.stage === "play" ? Math.max(0, Math.ceil((st.endsAt - now) / 1000)) : 0;
+    // the clock: the red light's time, the time to get into a room, the ring's time
+    const until = st.game === "mingle" ? (st.mingle?.until ?? now) : st.game === "ring" ? (st.ring?.to ?? now) : st.endsAt;
+    const sec = st.stage === "play" ? Math.max(0, Math.ceil((until - now) / 1000)) : 0;
     $(".rl-clock").textContent = st.stage === "intro" ? "استعد" : `${ar(Math.floor(sec / 60))}:${ar(sec % 60).padStart(2, "٠")}`;
     $(".rl-clock").classList.toggle("hurry", st.stage === "play" && sec <= 10);
     const lit = st.stage !== "play" ? "" : st.light;
     const light = $(".rl-light");
-    light.className = `rl-light ${lit}`;
-    if (lit === "green") light.innerHTML = `<span>ضوء أخضر</span>`;
-    else if (lit === "turning") light.innerHTML = `<span>تلف…</span>`;
-    else if (lit === "red") light.innerHTML = `<span>ضوء أحمر</span>`;
-    else light.innerHTML = st.stage === "intro" ? `<span>الدز والمسكة مسموحين</span>` : "";
-    wrap.classList.toggle("watching", st.stage === "play" && st.light !== "green");
+    const mg = st.mingle;
+    if (game === "mingle") {
+      // the music, then the number called (big), then the doors shut
+      const secs = mg ? Math.max(0, Math.ceil((mg.until - now) / 1000)) : 0;
+      light.className = `rl-light ${!mg || st.stage !== "play" ? "" : mg.phase === "spin" ? "green" : mg.phase === "call" ? "turning call" : "red"}`;
+      light.innerHTML =
+        st.stage === "intro" ? `<span>${SHOW_NAMES.mingle}</span>`
+        : !mg || st.stage !== "play" ? ""
+        : mg.phase === "spin" ? `<span>الدوامة تدور…</span>`
+        : mg.phase === "call" ? `<span class="big">${ar(mg.call)}</span><span>غرفة فيها ${ar(mg.call)} · ${ar(secs)}</span>`
+        : `<span>تسكّرت الأبواب</span>`;
+      wrap.classList.toggle("watching", st.stage === "play" && mg?.phase === "call");
+    } else if (game === "ring") {
+      light.className = `rl-light ${st.stage === "play" ? "red" : ""}`;
+      light.innerHTML = st.stage === "intro" ? `<span>${SHOW_NAMES.ring}</span>` : st.stage === "play" ? `<span>لا تطيح!</span>` : "";
+      wrap.classList.toggle("watching", false);
+    } else {
+      light.className = `rl-light ${lit}`;
+      if (lit === "green") light.innerHTML = `<span>ضوء أخضر</span>`;
+      else if (lit === "turning") light.innerHTML = `<span>تلف…</span>`;
+      else if (lit === "red") light.innerHTML = `<span>ضوء أحمر</span>`;
+      else light.innerHTML = st.stage === "intro" ? `<span>الدز والمسكة مسموحين</span>` : "";
+      wrap.classList.toggle("watching", st.stage === "play" && st.light !== "green");
+    }
     const mine = myRunner();
     const meEl = $(".rl-me");
     if (mine) {
@@ -378,19 +439,27 @@ export function createRedlightView(root: HTMLElement, opts: SportViewOpts): Spor
       const d = st.done[mine.id];
       const p = sample().get(mine.id);
       const pct = Math.max(0, Math.min(100, Math.round(((d ? RL_LEN : (p?.z ?? 0)) / RL_LEN) * 100)));
-      meEl.className = `rl-me ${o ? "out" : d ? "done" : ""}`;
-      meEl.innerHTML = o
-        ? `<b>انطردت</b><span>${o.why === "time" ? "خلص الوقت" : "تحرّكت وقت الضوء الأحمر"}</span>`
-        : d
-          ? `<b>نجيت</b><span>عدّيت خط النهاية</span>`
-          : `<b>${ar(pct)}٪</b><i class="bar"><i style="width:${pct}%"></i></i>`;
+      const whyOut = { time: "خلص الوقت", moved: "تحرّكت وقت الضوء الأحمر", room: "ما دخلت غرفة بالعدد الصح", ring: "طحت برّا الحلبة" };
+      meEl.className = `rl-me ${o ? "out" : d || st.stage === "between" ? "done" : ""}`;
+      let mine2 = `<b>${ar(pct)}٪</b><i class="bar"><i style="width:${pct}%"></i></i>`;
+      if (game === "mingle") mine2 = d ? `<b>نجيت</b><span>دخلت الغرفة</span>` : `<b>${mg?.phase === "call" ? "ادخل غرفة!" : "استعد"}</b>`;
+      else if (game === "ring") mine2 = `<b>${st.ring ? `${ar(Math.round(ringRadius(st.ring, now)))} م` : "استعد"}</b><span>دزّهم برّا</span>`;
+      else if (d) mine2 = `<b>نجيت</b><span>عدّيت خط النهاية</span>`;
+      if (st.stage === "between" && !o) mine2 = `<b>نجيت</b><span>الجاية: ${st.between ? SHOW_NAMES[st.between.next] : ""}</span>`;
+      meEl.innerHTML = o ? `<b>انطردت</b><span>${whyOut[o.why]}</span>` : mine2;
       controls.setEnabled(!o && st.stage !== "over");
     } else meEl.className = "rl-me hidden";
     const over = $(".rl-over");
-    if (st.stage === "over" && pad) {
-      const alive = st.runners.filter((r) => st!.done[r.id]);
+    const alive = st.runners.filter((r) => !st!.out[r.id] && (inHall() || st!.stage === "between" || st!.done[r.id]));
+    if (st.stage === "between" && st.between) {
+      // the survivors' moment: who is still in, the pot, what comes next
+      const secs = Math.max(0, Math.ceil((st.between.until - now) / 1000));
       over.classList.remove("hidden");
-      over.innerHTML = `<h2>${alive.length ? `نجوا ${ar(alive.length)} من ${ar(total)}` : "ولا أحد نجا!"}</h2><p class="pot">🐷 الحصالة: ${ar(st.pot)}</p>`;
+      over.innerHTML = `<h2>نجوا ${ar(alive.length)} من ${ar(total)}</h2><p class="pot">🐷 الحصالة: ${ar(st.pot)}</p><p class="next">اللعبة الجاية: <b>${SHOW_NAMES[st.between.next]}</b> بعد ${ar(secs)}</p><div class="alive">${alive.map((r) => `<span>${ar(r.num).padStart(3, "٠")}</span>`).join("")}</div>`;
+    } else if (st.stage === "over" && (pad || inHall())) {
+      over.classList.remove("hidden");
+      const share = alive.length ? Math.floor(st.pot / alive.length) : 0;
+      over.innerHTML = `<h2>${alive.length === 1 ? `الفايز: ${esc(alive[0].name)}` : alive.length ? `فازوا ${ar(alive.length)}` : "ولا أحد نجا!"}</h2><p class="pot">🐷 ${alive.length ? `كل فايز ياخذ ${ar(share)}` : `الحصالة: ${ar(st.pot)}`}</p>`;
     } else over.classList.add("hidden");
   }
 
@@ -408,7 +477,7 @@ export function createRedlightView(root: HTMLElement, opts: SportViewOpts): Spor
       const p = pos.get(id);
       const at = new THREE.Vector3(p?.x ?? 0, 1, p?.z ?? 0);
       if (!pad) {
-        beam(at);
+        if (!inHall()) beam(at);
         burst(at, 16, "feathers");
       }
       const r = st.runners.find((x) => x.id === id);
@@ -417,7 +486,7 @@ export function createRedlightView(root: HTMLElement, opts: SportViewOpts): Spor
       audio.caught(o.why === "time");
       const el = document.createElement("div");
       el.className = `rl-f${mine ? " me" : ""}`;
-      el.innerHTML = `<small>${r ? ar(r.num).padStart(3, "٠") : ""}</small> <b>${esc(r?.name ?? "")}</b> ${o.why === "time" ? "ما لحق" : "انطرد"}`;
+      el.innerHTML = `<small>${r ? ar(r.num).padStart(3, "٠") : ""}</small> <b>${esc(r?.name ?? "")}</b> ${o.why === "time" ? "ما لحق" : o.why === "ring" ? "طاح" : "انطرد"}`;
       feed.prepend(el);
       while (feed.children.length > 4) feed.lastElementChild?.remove();
       setTimeout(() => el.classList.add("gone"), 3200);
@@ -428,11 +497,14 @@ export function createRedlightView(root: HTMLElement, opts: SportViewOpts): Spor
       doneSeen.add(id);
       if (now - t < 4000) audio.safe(st.runners.find((x) => x.id === id)?.pid === me());
     }
-    const key = `${st.stage}:${st.light}:${st.lightAt}`;
+    const key = `${st.game}:${st.stage}:${st.light}:${st.lightAt}`;
     if (key !== lastLightKey) {
       lastLightKey = key;
       if (st.stage === "play" && st.light === "green") audio.sing(Math.max(800, st.lightUntil - now));
-      else if (st.stage === "play" && st.light === "turning") audio.turn();
+      else if (st.stage === "play" && st.light === "turning") {
+        audio.turn();
+        if (st.game === "mingle") navigator.vibrate?.(120);
+      } else if (st.stage === "play" && st.light === "red" && !inHall()) navigator.vibrate?.(60);
       else if (st.stage === "over") audio.end(Object.keys(st.done).length > 0);
       if (st.light !== "green") audio.hush();
     }
@@ -540,7 +612,7 @@ export function createRedlightView(root: HTMLElement, opts: SportViewOpts): Spor
       // the podium and the lobby take the screen: nothing of the game left on top
       wrap.classList.toggle("gone", phase === "lobby" || phase === "end");
       if (!st) return;
-      if (st.stage === "intro" && prev?.stage !== "intro") {
+      if (st.stage === "intro" && (prev?.stage !== "intro" || prev?.game !== st.game)) {
         // a new game: forget the last one
         outSeen.clear();
         doneSeen.clear();
