@@ -12,6 +12,8 @@ const H = 1.75; // how tall a frame stands in the world (metres)
 const W = (H * FW) / FH;
 
 const texCache = new Map<string, THREE.Texture>();
+/** back strips that loaded / are missing; a duck without one keeps showing its side */
+const backState = new Map<string, "ok" | "missing" | "loading">();
 function strip(url: string) {
   let t = texCache.get(url);
   if (!t) {
@@ -28,6 +30,7 @@ const tmpQ = new THREE.Quaternion();
 const tmpE = new THREE.Euler();
 const tmpV = new THREE.Vector3();
 const camRight = new THREE.Vector3();
+const camFwd = new THREE.Vector3();
 
 export function makeSpriteDuck(num: number, char: string): ClubDuck {
   const root = new THREE.Group();
@@ -45,9 +48,29 @@ export function makeSpriteDuck(num: number, char: string): ClubDuck {
   };
   const main = mk(`assets/football/${char}-blue.png`, 6);
   const extra = mk(`assets/football/extra/${char}-blue.png`, 8);
+  // the back view (assets/football/back/<id>-blue.png: idle, run 1-4), shown while the camera looks at the duck's back
+  const backUrl = `assets/football/back/${char}-blue.png`;
+  if (!backState.has(backUrl)) {
+    // loaded by hand so a duck with no back strip yet fails quietly (no texture error)
+    backState.set(backUrl, "loading");
+    const img = new Image();
+    const t = new THREE.Texture(img);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.magFilter = t.minFilter = THREE.NearestFilter;
+    t.generateMipmaps = false;
+    texCache.set(backUrl, t);
+    img.onload = () => {
+      t.needsUpdate = true;
+      backState.set(backUrl, "ok");
+    };
+    img.onerror = () => backState.set(backUrl, "missing");
+    img.src = backUrl;
+  }
+  const back = mk(backUrl, 5);
   const card = new THREE.Group(); // turns to face the camera
-  card.add(main.m, extra.m);
+  card.add(main.m, extra.m, back.m);
   extra.m.visible = false;
+  back.m.visible = false;
   rig.add(card);
   // the contestant number on a small tag at the feet
   const cv = document.createElement("canvas");
@@ -77,15 +100,26 @@ export function makeSpriteDuck(num: number, char: string): ClubDuck {
   let phase = 0;
   let flip = 1;
   let spin = 0;
-  const show = (which: "main" | "extra", frame: number) => {
-    const s = which === "main" ? main : extra;
-    main.m.visible = which === "main";
-    extra.m.visible = which === "extra";
-    s.tex.offset.x = frame / s.frames;
+  let seenFromBack = false; // with hysteresis, so the view does not flicker at the boundary
+  let want: { which: "main" | "extra"; frame: number; run: number } = { which: "main", frame: 0, run: -1 };
+  const apply = () => {
+    const useBack = seenFromBack && want.run >= 0 && backState.get(backUrl) === "ok";
+    const s = useBack ? back : want.which === "main" ? main : extra;
+    main.m.visible = s === main;
+    extra.m.visible = s === extra;
+    back.m.visible = s === back;
+    s.tex.offset.x = (useBack ? want.run : want.frame) / s.frames;
+  };
+  /** run: the back-strip frame for this pose (0 idle, 1-4 run), or -1 when the pose has no back view */
+  const show = (which: "main" | "extra", frame: number, run = -1) => {
+    want = { which, frame, run };
+    apply();
   };
   // every render: the card faces the camera (turning about the vertical only), flipped to the side it runs to
   card.onBeforeRender = () => {};
-  main.m.onBeforeRender = extra.m.onBeforeRender = (_r, _s, cam) => {
+  main.m.onBeforeRender = extra.m.onBeforeRender = back.m.onBeforeRender = (_r, _s, cam) => {
+    // the mesh drawn this frame was chosen before this call; a view switch shows from the next frame
+    const drawingBack = back.m.visible;
     root.getWorldQuaternion(tmpQ);
     const parentYaw = new THREE.Euler().setFromQuaternion(tmpQ, "YXZ").y;
     tmpE.setFromQuaternion(cam.quaternion, "YXZ");
@@ -94,8 +128,21 @@ export function makeSpriteDuck(num: number, char: string): ClubDuck {
     camRight.set(1, 0, 0).applyQuaternion(cam.quaternion);
     tmpV.set(Math.sin(parentYaw), 0, Math.cos(parentYaw));
     const side = tmpV.dot(camRight);
+    // seen from behind when the duck faces the way the camera looks (enter under ~50 degrees, leave past ~62)
+    camFwd.set(0, 0, -1).applyQuaternion(cam.quaternion);
+    camFwd.y = 0;
+    if (camFwd.lengthSq() > 1e-4) {
+      camFwd.normalize();
+      const along = tmpV.dot(camFwd);
+      const nowBack = seenFromBack ? along > 0.47 : along > 0.64;
+      if (nowBack !== seenFromBack) {
+        seenFromBack = nowBack;
+        apply();
+      }
+    }
     if (Math.abs(side) > 0.15) flip = side > 0 ? 1 : -1;
-    card.scale.x = flip;
+    card.scale.x = drawingBack ? 1 : flip;
+    tag.scale.x = card.scale.x; // the number always reads the right way round
     card.updateMatrixWorld(true);
   };
   return {
@@ -113,8 +160,10 @@ export function makeSpriteDuck(num: number, char: string): ClubDuck {
         spin = Math.sin(phase * 3) * 0.25;
       } else if (flags & 4) show("extra", 5); // grabbing: the trap pose
       else if (flags & 32) show("extra", 1); // in the air
-      else if (RUN) show(speed > 4.6 ? "extra" : "main", speed > 4.6 ? Math.floor(phase) % 4 : 1 + (Math.floor(phase) % 4));
-      else show("main", 0);
+      else if (RUN) {
+        const k = Math.floor(phase) % 4;
+        show(speed > 4.6 ? "extra" : "main", speed > 4.6 ? k : 1 + k, 1 + k);
+      } else show("main", 0, 0);
     },
     squash() {},
     launched(since) {
@@ -133,6 +182,13 @@ export function makeSpriteDuck(num: number, char: string): ClubDuck {
       root.visible = v;
     },
     dispose() {
+      root.traverse((o) => {
+        if (o instanceof THREE.Mesh) {
+          o.geometry.dispose();
+          (o.material as THREE.Material).dispose();
+        }
+      });
+      back.tex.dispose();
       main.tex.dispose();
       extra.tex.dispose();
       tagTex.dispose();
